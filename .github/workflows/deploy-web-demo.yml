@@ -35,8 +35,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Install WASM workload
-        run: dotnet workload install wasm-tools
+      - name: Restore web demo workloads
+        run: dotnet workload restore ${{ env.WEB_PROJECT }}
 
       - name: Publish web demo
         run: dotnet publish ${{ env.WEB_PROJECT }} --configuration ${{ env.CONFIGURATION }}

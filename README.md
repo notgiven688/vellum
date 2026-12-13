@@ -177,7 +177,7 @@ dotnet run --project src/Vellum.Demo/Vellum.Demo.csproj
 The browser project builds separately with the WebAssembly tools workload. From the repository root, build a release bundle with the following commands.
 
 ```bash
-dotnet workload install wasm-tools
+dotnet workload restore other/Vellum.Web/Vellum.Web.csproj
 dotnet publish other/Vellum.Web -c Release
 ```
 
