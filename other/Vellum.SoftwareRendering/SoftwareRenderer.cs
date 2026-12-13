@@ -54,35 +54,37 @@ public sealed class SoftwareRenderer : IRenderer, IDisposable
 
         Clear(ClearColor);
 
+        var vertices = renderList.Vertices;
+        var indices = renderList.Indices;
         foreach (DrawCommand command in renderList.Commands)
         {
             if (command.IndexCount <= 0) continue;
 
-            ClipRect clip = command.HasClip
-                ? ScaleClip(command.ClipRect).Intersect(new ClipRect(0, 0, Width, Height))
-                : new ClipRect(0, 0, Width, Height);
-            if (clip.IsEmpty) continue;
+            var clip = command.HasClip
+                ? _frame.GetFramebufferClip(command.ClipRect)
+                : (X: 0, Y: 0, Width, Height);
+            if (clip.Width <= 0 || clip.Height <= 0) continue;
 
             SoftwareTexture? texture = command.TextureId == RenderTextureIds.Solid
                 ? null
                 : _textures.GetValueOrDefault(command.TextureId);
 
-            int end = Math.Min(renderList.Indices.Count, command.IndexOffset + command.IndexCount);
+            int end = Math.Min(indices.Length, command.IndexOffset + command.IndexCount);
             for (int i = command.IndexOffset; i + 2 < end; i += 3)
             {
-                int i0 = checked((int)renderList.Indices[i]);
-                int i1 = checked((int)renderList.Indices[i + 1]);
-                int i2 = checked((int)renderList.Indices[i + 2]);
-                if ((uint)i0 >= (uint)renderList.Vertices.Count ||
-                    (uint)i1 >= (uint)renderList.Vertices.Count ||
-                    (uint)i2 >= (uint)renderList.Vertices.Count)
+                int i0 = checked((int)indices[i]);
+                int i1 = checked((int)indices[i + 1]);
+                int i2 = checked((int)indices[i + 2]);
+                if ((uint)i0 >= (uint)vertices.Length ||
+                    (uint)i1 >= (uint)vertices.Length ||
+                    (uint)i2 >= (uint)vertices.Length)
                 {
                     continue;
                 }
 
-                DrawVertex v0 = ScaleVertex(renderList.Vertices[i0]);
-                DrawVertex v1 = ScaleVertex(renderList.Vertices[i1]);
-                DrawVertex v2 = ScaleVertex(renderList.Vertices[i2]);
+                DrawVertex v0 = ScaleVertex(vertices[i0]);
+                DrawVertex v1 = ScaleVertex(vertices[i1]);
+                DrawVertex v2 = ScaleVertex(vertices[i2]);
                 RasterizeTriangle(v0, v1, v2, texture, command.Lcd, clip);
             }
         }
@@ -95,12 +97,12 @@ public sealed class SoftwareRenderer : IRenderer, IDisposable
     }
 
     /// <inheritdoc />
-    public int CreateTexture(byte[] rgba, int width, int height)
+    public int CreateTexture(ReadOnlySpan<byte> rgba, int width, int height)
     {
         ThrowIfDisposed();
-        if (width < 0) throw new ArgumentOutOfRangeException(nameof(width));
-        if (height < 0) throw new ArgumentOutOfRangeException(nameof(height));
-        if (rgba.Length != width * height * 4)
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (rgba.Length != checked(width * height * 4))
             throw new ArgumentException("Texture data must be tightly packed RGBA8.", nameof(rgba));
 
         int id = _nextTextureId++;
@@ -173,38 +175,38 @@ public sealed class SoftwareRenderer : IRenderer, IDisposable
             Pos = new Vector2(vertex.Pos.X * _frame.ScaleX, vertex.Pos.Y * _frame.ScaleY)
         };
 
-    private ClipRect ScaleClip(ClipRect clip)
-        => new(
-            clip.X * _frame.ScaleX,
-            clip.Y * _frame.ScaleY,
-            clip.Width * _frame.ScaleX,
-            clip.Height * _frame.ScaleY);
-
     private void RasterizeTriangle(
         DrawVertex v0,
         DrawVertex v1,
         DrawVertex v2,
         SoftwareTexture? texture,
         bool lcd,
-        ClipRect clip)
+        (int X, int Y, int Width, int Height) clip)
     {
         float minXf = MathF.Min(v0.Pos.X, MathF.Min(v1.Pos.X, v2.Pos.X));
         float minYf = MathF.Min(v0.Pos.Y, MathF.Min(v1.Pos.Y, v2.Pos.Y));
         float maxXf = MathF.Max(v0.Pos.X, MathF.Max(v1.Pos.X, v2.Pos.X));
         float maxYf = MathF.Max(v0.Pos.Y, MathF.Max(v1.Pos.Y, v2.Pos.Y));
 
-        int minX = Math.Max((int)MathF.Floor(minXf), (int)MathF.Floor(clip.X));
-        int minY = Math.Max((int)MathF.Floor(minYf), (int)MathF.Floor(clip.Y));
-        int maxX = Math.Min((int)MathF.Ceiling(maxXf), (int)MathF.Ceiling(clip.X + clip.Width) - 1);
-        int maxY = Math.Min((int)MathF.Ceiling(maxYf), (int)MathF.Ceiling(clip.Y + clip.Height) - 1);
-        minX = Math.Clamp(minX, 0, Math.Max(0, Width - 1));
-        minY = Math.Clamp(minY, 0, Math.Max(0, Height - 1));
-        maxX = Math.Clamp(maxX, 0, Math.Max(0, Width - 1));
-        maxY = Math.Clamp(maxY, 0, Math.Max(0, Height - 1));
+        int minX = Math.Max((int)MathF.Floor(minXf), clip.X);
+        int minY = Math.Max((int)MathF.Floor(minYf), clip.Y);
+        int maxX = Math.Min((int)MathF.Ceiling(maxXf), clip.X + clip.Width - 1);
+        int maxY = Math.Min((int)MathF.Ceiling(maxYf), clip.Y + clip.Height - 1);
         if (minX > maxX || minY > maxY) return;
 
         float area = Edge(v0.Pos, v1.Pos, v2.Pos);
         if (MathF.Abs(area) < 0.00001f) return;
+        if (area < 0)
+        {
+            (v1, v2) = (v2, v1);
+            area = -area;
+        }
+
+        // Adjacent triangles must shade a shared edge exactly once, including
+        // the diagonal through a translucent glyph or image.
+        bool include0 = IsTopLeft(v1.Pos, v2.Pos);
+        bool include1 = IsTopLeft(v2.Pos, v0.Pos);
+        bool include2 = IsTopLeft(v0.Pos, v1.Pos);
 
         for (int y = minY; y <= maxY; y++)
         {
@@ -217,8 +219,9 @@ public sealed class SoftwareRenderer : IRenderer, IDisposable
                 float w1 = Edge(v2.Pos, v0.Pos, p) / area;
                 float w2 = Edge(v0.Pos, v1.Pos, p) / area;
 
-                const float epsilon = -0.0001f;
-                if (w0 < epsilon || w1 < epsilon || w2 < epsilon) continue;
+                if (w0 < 0 || (w0 == 0 && !include0) ||
+                    w1 < 0 || (w1 == 0 && !include1) ||
+                    w2 < 0 || (w2 == 0 && !include2)) continue;
 
                 Color tint = InterpolateColor(v0.Color, v1.Color, v2.Color, w0, w1, w2);
                 Color src = tint;
@@ -242,6 +245,9 @@ public sealed class SoftwareRenderer : IRenderer, IDisposable
 
     private static float Edge(Vector2 a, Vector2 b, Vector2 c)
         => (c.X - a.X) * (b.Y - a.Y) - (c.Y - a.Y) * (b.X - a.X);
+
+    private static bool IsTopLeft(Vector2 a, Vector2 b)
+        => a.Y < b.Y || (a.Y == b.Y && a.X > b.X);
 
     private static Color InterpolateColor(Color a, Color b, Color c, float wa, float wb, float wc)
         => new(

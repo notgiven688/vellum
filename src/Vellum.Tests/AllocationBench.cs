@@ -68,7 +68,7 @@ internal static class AllocationBench
         };
 
         for (int i = 0; i < Warmup; i++)
-            ui.Frame(800, 600, Vector2.Zero, false, scene);
+            ui.Frame(800, 600, Vector2.Zero, default, scene);
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -77,7 +77,7 @@ internal static class AllocationBench
         int gen0Before = GC.CollectionCount(0);
 
         for (int i = 0; i < Iterations; i++)
-            ui.Frame(800, 600, Vector2.Zero, false, scene);
+            ui.Frame(800, 600, Vector2.Zero, default, scene);
 
         long after = GC.GetAllocatedBytesForCurrentThread();
         int gen0After = GC.CollectionCount(0);
@@ -94,6 +94,6 @@ internal sealed class NoopRenderer : IRenderer
     public void BeginFrame(RenderFrameInfo frame) { }
     public void Render(RenderList renderList) { }
     public void EndFrame() { }
-    public int CreateTexture(byte[] rgba, int width, int height) => _nextTextureId++;
+    public int CreateTexture(ReadOnlySpan<byte> rgba, int width, int height) => _nextTextureId++;
     public void DestroyTexture(int textureId) { }
 }

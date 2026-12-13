@@ -273,41 +273,41 @@ static Response DrawDemoMenuBar(Ui host, DemoState state)
     {
         bar.Menu("App", state, static (menu, state) =>
         {
-            if (menu.MenuItem("Increment clicks", closeOnActivate: true, shortcut: "Ctrl+I").Clicked)
+            if (menu.MenuItem("Increment clicks", closeOnActivate: true, shortcut: "Ctrl+I").Activated)
                 state.ClickCount++;
 
-            if (menu.MenuItem("Reset clicks", closeOnActivate: true, shortcut: "Ctrl+R").Clicked)
+            if (menu.MenuItem("Reset clicks", closeOnActivate: true, shortcut: "Ctrl+R").Activated)
                 state.ClickCount = 0;
 
-            if (menu.MenuItem("Show inspector", closeOnActivate: true, shortcut: "F12").Clicked)
+            if (menu.MenuItem("Show inspector", closeOnActivate: true, shortcut: "F12").Activated)
             {
                 state.InspectorWindow.Open = true;
                 state.InspectorWindow.Collapsed = false;
             }
 
-            if (menu.MenuItem("Show metrics", closeOnActivate: true).Clicked)
+            if (menu.MenuItem("Show metrics", closeOnActivate: true).Activated)
             {
                 state.MetricsWindow.Open = true;
                 state.MetricsWindow.Collapsed = false;
             }
 
-            if (menu.MenuItem("Add metrics window", closeOnActivate: true).Clicked)
+            if (menu.MenuItem("Add metrics window", closeOnActivate: true).Activated)
                 state.AddMetricsWindow();
 
             menu.MenuSeparator();
 
             menu.Menu("Action", state, static (submenu, state) =>
             {
-                if (submenu.MenuItem("Set action 1", selected: state.SelectedAction == 1, closeOnActivate: true).Clicked)
+                if (submenu.MenuItem("Set action 1", selected: state.SelectedAction == 1, closeOnActivate: true).Activated)
                     state.SelectedAction = 1;
 
-                if (submenu.MenuItem("Set action 5", selected: state.SelectedAction == 5, closeOnActivate: true).Clicked)
+                if (submenu.MenuItem("Set action 5", selected: state.SelectedAction == 5, closeOnActivate: true).Activated)
                     state.SelectedAction = 5;
 
-                if (submenu.MenuItem("Set action 10", selected: state.SelectedAction == 10, closeOnActivate: true).Clicked)
+                if (submenu.MenuItem("Set action 10", selected: state.SelectedAction == 10, closeOnActivate: true).Activated)
                     state.SelectedAction = 10;
 
-                if (submenu.MenuItem("Clear action", selected: state.SelectedAction < 0, closeOnActivate: true).Clicked)
+                if (submenu.MenuItem("Clear action", selected: state.SelectedAction < 0, closeOnActivate: true).Activated)
                     state.SelectedAction = -1;
             });
         }, popupWidth: 260f);
@@ -318,13 +318,13 @@ static Response DrawDemoMenuBar(Ui host, DemoState state)
             DrawThemeMenuItem(menu, state, 1, "Light", new Vellum.Rendering.Color(224, 196, 122), "Alt+2");
             menu.MenuSeparator();
 
-            if (menu.MenuItem("Show editor", closeOnActivate: true).Clicked)
+            if (menu.MenuItem("Show editor", closeOnActivate: true).Activated)
             {
                 state.ThemeWindow.Open = true;
                 state.ThemeWindow.Collapsed = false;
             }
 
-            if (menu.MenuItem("Reset edited theme", closeOnActivate: true).Clicked)
+            if (menu.MenuItem("Reset edited theme", closeOnActivate: true).Activated)
                 state.ResetThemeToSelectedPreset();
         });
 
@@ -332,20 +332,20 @@ static Response DrawDemoMenuBar(Ui host, DemoState state)
         {
             menu.Menu("Density", state, static (submenu, state) =>
             {
-                if (submenu.MenuItem("Compact", selected: state.Density == 0, closeOnActivate: true).Clicked)
+                if (submenu.MenuItem("Compact", selected: state.Density == 0, closeOnActivate: true).Activated)
                     state.Density = 0;
 
-                if (submenu.MenuItem("Comfortable", selected: state.Density == 1, closeOnActivate: true).Clicked)
+                if (submenu.MenuItem("Comfortable", selected: state.Density == 1, closeOnActivate: true).Activated)
                     state.Density = 1;
 
-                if (submenu.MenuItem("Relaxed", selected: state.Density == 2, closeOnActivate: true).Clicked)
+                if (submenu.MenuItem("Relaxed", selected: state.Density == 2, closeOnActivate: true).Activated)
                     state.Density = 2;
             });
 
-            if (menu.MenuItem("Toggle details", selected: state.DetailsOpen, closeOnActivate: true).Clicked)
+            if (menu.MenuItem("Toggle details", selected: state.DetailsOpen, closeOnActivate: true).Activated)
                 state.DetailsOpen = !state.DetailsOpen;
 
-            if (menu.MenuItem("Reset docking", closeOnActivate: true).Clicked)
+            if (menu.MenuItem("Reset docking", closeOnActivate: true).Activated)
                 state.ResetDockingWindows();
         });
     });
@@ -360,12 +360,12 @@ static void DrawThemeMenuItem(Ui menu, DemoState state, int index, string label,
         _ => "theme-x"
     };
     var row = (Color: swatchColor, Label: label);
-    if (menu.MenuItem(row, static (item, row) =>
+    if (menu.MenuItem(id, row, static (item, row) =>
     {
         item.Canvas(14f, 14f, row.Color, static (canvas, color) =>
             canvas.FillRect(0f, 0f, canvas.Width, canvas.Height, color, radius: 3f));
         item.Label(row.Label);
-    }, id: id, selected: state.SelectedTheme == index, closeOnActivate: true, shortcut: shortcut).Clicked)
+    }, selected: state.SelectedTheme == index, closeOnActivate: true, shortcut: shortcut).Activated)
     {
         state.SelectedTheme = index;
         state.ResetThemeToSelectedPreset();
@@ -394,7 +394,7 @@ static Response DrawHeaderPanel(Ui host, DemoState state, bool wideLayout)
                 float summaryWidth = MathF.Max(0, MathF.Floor(header.AvailableWidth * 0.52f));
                 using (header.FixedWidth(summaryWidth))
                 {
-                    header.ProgressBar(MathF.Min(1f, state.ClickCount / 10f), header.AvailableWidth, overlay: $"Clicks: {Math.Min(state.ClickCount, 10)}/10");
+                    header.ProgressBar(MathF.Min(1f, state.ClickCount / 10f), overlay: $"Clicks: {Math.Min(state.ClickCount, 10)}/10");
                     header.Label(
                         $"Theme: {ThemeLabel(state.SelectedTheme)} · Density: {DensityLabel(state.Density)} · Action: {(state.SelectedAction > 0 ? state.SelectedAction : 0)}",
                         color: header.Theme.TextSecondary,
@@ -408,7 +408,7 @@ static Response DrawHeaderPanel(Ui host, DemoState state, bool wideLayout)
         }
         else
         {
-            header.ProgressBar(MathF.Min(1f, state.ClickCount / 10f), header.AvailableWidth, overlay: $"Clicks: {Math.Min(state.ClickCount, 10)}/10");
+            header.ProgressBar(MathF.Min(1f, state.ClickCount / 10f), overlay: $"Clicks: {Math.Min(state.ClickCount, 10)}/10");
             header.Label(stats, color: header.Theme.TextSecondary, maxWidth: header.AvailableWidth, wrap: TextWrapMode.WordWrap);
             header.Spacing(10);
             DrawQuickActions(header, state);
@@ -460,13 +460,13 @@ static void DrawQuickActions(Ui panel, DemoState state)
     {
         using (panel.Row())
         {
-            if (panel.Button($"{MaterialSymbols.Bolt} Click me", width: rowWidth).Clicked) state.ClickCount++;
-            if (panel.Button($"{MaterialSymbols.Refresh} Reset", width: rowWidth).Clicked) state.ClickCount = 0;
+            if (panel.Button($"{MaterialSymbols.Bolt} Click me", width: rowWidth).Activated) state.ClickCount++;
+            if (panel.Button($"{MaterialSymbols.Refresh} Reset", width: rowWidth).Activated) state.ClickCount = 0;
         }
 
         using (panel.Row())
         {
-            if (panel.Button($"{MaterialSymbols.Person} Focus name", width: rowWidth).Clicked)
+            if (panel.Button($"{MaterialSymbols.Person} Focus name", width: rowWidth).Activated)
                 panel.RequestFocus(UiWidgetKind.TextField, "name");
 
             state.QuickMenuButton = panel.Button($"{MaterialSymbols.Menu} Quick menu", width: rowWidth);
@@ -474,14 +474,14 @@ static void DrawQuickActions(Ui panel, DemoState state)
     }
     else
     {
-        if (panel.Button($"{MaterialSymbols.Bolt} Click me", width: panel.AvailableWidth).Clicked) state.ClickCount++;
-        if (panel.Button($"{MaterialSymbols.Refresh} Reset", width: panel.AvailableWidth).Clicked) state.ClickCount = 0;
-        if (panel.Button($"{MaterialSymbols.Person} Focus name", width: panel.AvailableWidth).Clicked)
+        if (panel.Button($"{MaterialSymbols.Bolt} Click me", width: panel.AvailableWidth).Activated) state.ClickCount++;
+        if (panel.Button($"{MaterialSymbols.Refresh} Reset", width: panel.AvailableWidth).Activated) state.ClickCount = 0;
+        if (panel.Button($"{MaterialSymbols.Person} Focus name", width: panel.AvailableWidth).Activated)
             panel.RequestFocus(UiWidgetKind.TextField, "name");
         state.QuickMenuButton = panel.Button($"{MaterialSymbols.Menu} Quick menu", width: panel.AvailableWidth);
     }
 
-    if (state.QuickMenuButton.Clicked)
+    if (state.QuickMenuButton.Activated)
     {
         if (panel.IsPopupOpen("quickMenu"))
             panel.ClosePopup("quickMenu");
@@ -491,7 +491,7 @@ static void DrawQuickActions(Ui panel, DemoState state)
         state.MenuOpenedThisFrame = true;
     }
 
-    if (!state.InspectorWindow.Open && panel.Button("Show inspector", width: panel.AvailableWidth).Clicked)
+    if (!state.InspectorWindow.Open && panel.Button("Show inspector", width: panel.AvailableWidth).Activated)
     {
         state.InspectorWindow.Open = true;
         state.InspectorWindow.Collapsed = false;
@@ -527,7 +527,7 @@ static void DrawSettingsPanel(Ui host, DemoState state, int checkerTexture)
         panel.RadioValue("Relaxed", ref state.Density, 2, width: panel.AvailableWidth);
         panel.Spacing(4);
         panel.Label($"Volume: {state.Volume:0}%", color: panel.Theme.TextSecondary);
-        panel.Slider("Volume", ref state.Volume, 0, 100, panel.AvailableWidth, step: 1, id: "volume");
+        panel.Slider("Volume", ref state.Volume, 0, 100, step: 1, id: "volume");
         panel.Spacing(4);
         using (panel.Row())
         {
@@ -535,20 +535,20 @@ static void DrawSettingsPanel(Ui host, DemoState state, int checkerTexture)
             using (panel.FixedWidth(halfWidth))
             {
                 panel.Label("Sensitivity", color: panel.Theme.TextSecondary);
-                panel.DragFloat(string.Empty, ref state.Sensitivity, speed: 0.01f, min: 0f, max: 10f, width: panel.AvailableWidth, id: "sensitivity");
+                panel.Drag(string.Empty, ref state.Sensitivity, speed: 0.01f, min: 0f, max: 10f, id: "sensitivity");
             }
             using (panel.FixedWidth(panel.AvailableWidth))
             {
                 panel.Label("Max retries", color: panel.Theme.TextSecondary);
-                panel.DragInt(string.Empty, ref state.MaxRetries, speed: 0.1f, min: 0, max: 10, width: panel.AvailableWidth, id: "maxRetries");
+                panel.Drag(string.Empty, ref state.MaxRetries, speed: 0.1f, min: 0, max: 10, id: "maxRetries");
             }
         }
         panel.Spacing(4);
         panel.Label("Theme", color: panel.Theme.TextSecondary);
-        Response themeCombo = panel.ComboBox("theme", DemoState.ThemeOptions, ref state.SelectedTheme, panel.AvailableWidth, maxPopupHeight: 140f);
+        Response themeCombo = panel.ComboBox("theme", DemoState.ThemeOptions, ref state.SelectedTheme, maxPopupHeight: 140f);
         panel.Tooltip(themeCombo, "Switch between the built-in dark and light theme presets.");
         panel.Separator();
-        panel.ColorPickerPopup("Accent", ref state.AccentColor, panel.AvailableWidth, id: "accentColor", openOnHover: false);
+        panel.ColorPickerPopup("Accent", ref state.AccentColor, id: "accentColor", openOnHover: false);
         panel.Separator();
         panel.Label("Image preview", color: panel.Theme.TextSecondary);
         panel.Image(context.CheckerTexture, panel.AvailableWidth, 88);
@@ -567,13 +567,13 @@ static void DrawWorkspacePanel(Ui host, DemoState state)
             {
                 page.Spacing(8);
                 page.Label("Name", color: page.Theme.TextSecondary);
-                page.TextField("name", ref state.Name, page.AvailableWidth, placeholder: "Type your name");
+                page.TextField("name", ref state.Name, placeholder: "Type your name");
                 page.Spacing(6);
                 page.Label("Notes", color: page.Theme.TextSecondary);
-                page.TextArea("notes", ref state.Notes, page.AvailableWidth, 124, placeholder: "Type multiple lines...");
+                page.TextArea("notes", ref state.Notes, height: 124, placeholder: "Type multiple lines...");
                 page.Spacing(6);
                 page.Label("Read-only mirror", color: page.Theme.TextSecondary);
-                page.TextField("nameMirror", ref state.Name, page.AvailableWidth, readOnly: true);
+                page.TextField("nameMirror", ref state.Name, readOnly: true);
                 page.Spacing(6);
 
                 Response details = page.CollapsingHeader("Details", ref state.DetailsOpen, width: page.AvailableWidth);
@@ -601,27 +601,27 @@ static void DrawWorkspacePanel(Ui host, DemoState state)
                     {
                         node.TreeNode("Rendering", state, static (sub, state) =>
                         {
-                            if (sub.TreeLeaf("Painter.cs", selected: state.SelectedTreeItem == "Painter").Clicked)
+                            if (sub.TreeLeaf("Painter.cs", selected: state.SelectedTreeItem == "Painter").Activated)
                                 state.SelectedTreeItem = "Painter";
-                            if (sub.TreeLeaf("RenderList.cs", selected: state.SelectedTreeItem == "RenderList").Clicked)
+                            if (sub.TreeLeaf("RenderList.cs", selected: state.SelectedTreeItem == "RenderList").Activated)
                                 state.SelectedTreeItem = "RenderList";
-                            if (sub.TreeLeaf("GlyphAtlas.cs", selected: state.SelectedTreeItem == "GlyphAtlas").Clicked)
+                            if (sub.TreeLeaf("GlyphAtlas.cs", selected: state.SelectedTreeItem == "GlyphAtlas").Activated)
                                 state.SelectedTreeItem = "GlyphAtlas";
                         }, defaultOpen: true);
                         node.TreeNode("Layout", state, static (sub, state) =>
                         {
-                            if (sub.TreeLeaf("EdgeInsets.cs", selected: state.SelectedTreeItem == "EdgeInsets").Clicked)
+                            if (sub.TreeLeaf("EdgeInsets.cs", selected: state.SelectedTreeItem == "EdgeInsets").Activated)
                                 state.SelectedTreeItem = "EdgeInsets";
-                            if (sub.TreeLeaf("Theme.cs", selected: state.SelectedTreeItem == "Theme").Clicked)
+                            if (sub.TreeLeaf("Theme.cs", selected: state.SelectedTreeItem == "Theme").Activated)
                                 state.SelectedTreeItem = "Theme";
                         });
                         node.TreeNode("Widgets", state, static (sub, state) =>
                         {
-                            if (sub.TreeLeaf("Ui.Widgets.cs", selected: state.SelectedTreeItem == "Widgets").Clicked)
+                            if (sub.TreeLeaf("Ui.Widgets.cs", selected: state.SelectedTreeItem == "Widgets").Activated)
                                 state.SelectedTreeItem = "Widgets";
-                            if (sub.TreeLeaf("Ui.Tree.cs", selected: state.SelectedTreeItem == "Tree").Clicked)
+                            if (sub.TreeLeaf("Ui.Tree.cs", selected: state.SelectedTreeItem == "Tree").Activated)
                                 state.SelectedTreeItem = "Tree";
-                            if (sub.TreeLeaf("Ui.Menus.cs", selected: state.SelectedTreeItem == "Menus").Clicked)
+                            if (sub.TreeLeaf("Ui.Menus.cs", selected: state.SelectedTreeItem == "Menus").Activated)
                                 state.SelectedTreeItem = "Menus";
                         });
                     }, defaultOpen: true);
@@ -645,7 +645,7 @@ static void DrawWorkspacePanel(Ui host, DemoState state)
                                 frame.Label("Name", color: frame.Theme.TextSecondary);
                             frame.Separator();
                             using (frame.FixedWidth(frame.AvailableWidth))
-                                frame.TextField("profileName", ref state.Name, frame.AvailableWidth);
+                                frame.TextField("profileName", ref state.Name);
                         }
 
                         using (frame.Row())
@@ -654,7 +654,7 @@ static void DrawWorkspacePanel(Ui host, DemoState state)
                                 frame.Label("Email", color: frame.Theme.TextSecondary);
                             frame.Separator();
                             using (frame.FixedWidth(frame.AvailableWidth))
-                                frame.TextField("profileEmail", ref state.Email, frame.AvailableWidth);
+                                frame.TextField("profileEmail", ref state.Email);
                         }
 
                         using (frame.Row())
@@ -663,7 +663,7 @@ static void DrawWorkspacePanel(Ui host, DemoState state)
                                 frame.Label("Role", color: frame.Theme.TextSecondary);
                             frame.Separator();
                             using (frame.FixedWidth(frame.AvailableWidth))
-                                frame.TextField("profileRole", ref state.Role, frame.AvailableWidth);
+                                frame.TextField("profileRole", ref state.Role);
                         }
                     });
                 }
@@ -719,7 +719,7 @@ static void DrawActionButtons(Ui actions, DemoState state)
         {
             for (int i = 1; i <= 18; i++)
             {
-                if (actions.Button($"Action {i}", width: actions.AvailableWidth).Clicked)
+                if (actions.Button($"Action {i}", width: actions.AvailableWidth).Activated)
                     state.SelectedAction = i;
             }
         }
@@ -777,15 +777,15 @@ static void DrawStatusCanvas(Ui panel, DemoState state)
     });
     panel.ContextMenu("status-canvas", canvasArea, state, static (menu, state) =>
     {
-        if (menu.MenuItem("Increment clicks", closeOnActivate: true).Clicked) state.ClickCount++;
-        if (menu.MenuItem("Reset clicks", closeOnActivate: true).Clicked) state.ClickCount = 0;
+        if (menu.MenuItem("Increment clicks", closeOnActivate: true).Activated) state.ClickCount++;
+        if (menu.MenuItem("Reset clicks", closeOnActivate: true).Activated) state.ClickCount = 0;
         menu.MenuSeparator();
-        if (menu.MenuItem("Toggle notifications", selected: state.NotificationsEnabled, closeOnActivate: true).Clicked)
+        if (menu.MenuItem("Toggle notifications", selected: state.NotificationsEnabled, closeOnActivate: true).Activated)
             state.NotificationsEnabled = !state.NotificationsEnabled;
-        if (menu.MenuItem("Toggle analytics", selected: state.AnalyticsEnabled, closeOnActivate: true).Clicked)
+        if (menu.MenuItem("Toggle analytics", selected: state.AnalyticsEnabled, closeOnActivate: true).Activated)
             state.AnalyticsEnabled = !state.AnalyticsEnabled;
         menu.MenuSeparator();
-        if (menu.MenuItem("Clear action", closeOnActivate: true).Clicked)
+        if (menu.MenuItem("Clear action", closeOnActivate: true).Activated)
             state.SelectedAction = -1;
     });
 
@@ -868,18 +868,18 @@ static void DrawInspector(Ui window, DemoState state)
     window.Spacing(6);
     window.Menu("Hover menu", state, static (menu, state) =>
     {
-        if (menu.MenuItem("Increment clicks", closeOnActivate: true).Clicked)
+        if (menu.MenuItem("Increment clicks", closeOnActivate: true).Activated)
             state.ClickCount++;
 
-        if (menu.MenuItem("Toggle details", selected: state.DetailsOpen, closeOnActivate: true).Clicked)
+        if (menu.MenuItem("Toggle details", selected: state.DetailsOpen, closeOnActivate: true).Activated)
             state.DetailsOpen = !state.DetailsOpen;
 
         menu.Menu("Theme", state, static (submenu, state) =>
         {
-            if (submenu.MenuItem("Dark", selected: state.SelectedTheme == 0, closeOnActivate: true).Clicked)
+            if (submenu.MenuItem("Dark", selected: state.SelectedTheme == 0, closeOnActivate: true).Activated)
                 state.SelectedTheme = 0;
 
-            if (submenu.MenuItem("Light", selected: state.SelectedTheme == 1, closeOnActivate: true).Clicked)
+            if (submenu.MenuItem("Light", selected: state.SelectedTheme == 1, closeOnActivate: true).Activated)
                 state.SelectedTheme = 1;
         });
     }, width: window.AvailableWidth, openOnHover: true, openToSide: true);
@@ -936,11 +936,11 @@ static void DrawMetricsWindow(Ui window, DemoState state)
             row.Cell(state.Fps.ToString());
         });
     }, width: window.AvailableWidth);
-    window.ProgressBar(MathF.Min(1f, state.SmoothedUiCpuTimeMs / TargetFrameBudgetMs), window.AvailableWidth, overlay: "UI budget");
+    window.ProgressBar(MathF.Min(1f, state.SmoothedUiCpuTimeMs / TargetFrameBudgetMs), overlay: "UI budget");
     window.Separator();
-    if (window.Button("Increment clicks", width: window.AvailableWidth).Clicked)
+    if (window.Button("Increment clicks", width: window.AvailableWidth).Activated)
         state.ClickCount++;
-    if (window.Button("Reset docking", width: window.AvailableWidth).Clicked)
+    if (window.Button("Reset docking", width: window.AvailableWidth).Activated)
         state.ResetDockingWindows();
 }
 
@@ -953,26 +953,26 @@ static void DrawThemeWindow(Ui window, DemoState state)
     window.Separator();
 
     int previousTheme = state.SelectedTheme;
-    if (window.ComboBox("Preset", DemoState.ThemeOptions, ref state.SelectedTheme, window.AvailableWidth, maxPopupHeight: 140f).Changed &&
+    if (window.ComboBox("Preset", DemoState.ThemeOptions, ref state.SelectedTheme, maxPopupHeight: 140f).Changed &&
         state.SelectedTheme != previousTheme)
     {
         state.ResetThemeToSelectedPreset();
         theme = state.ResolveTheme();
     }
 
-    if (window.Button("Reset selected preset", width: window.AvailableWidth).Clicked)
+    if (window.Button("Reset selected preset", width: window.AvailableWidth).Activated)
     {
         state.ResetThemeToSelectedPreset();
         theme = state.ResolveTheme();
     }
 
     window.Checkbox("LCD text", ref theme.UseLcdText, width: window.AvailableWidth);
-    window.Slider("Corner radius", ref theme.BorderRadius, 0f, 14f, window.AvailableWidth, format: "{0:0.0}", id: "border-radius");
-    window.Slider("Border width", ref theme.BorderWidth, 0f, 3f, window.AvailableWidth, format: "{0:0.0}", id: "border-width");
+    window.Slider("Corner radius", ref theme.BorderRadius, 0f, 14f, format: "{0:0.0}", id: "border-radius");
+    window.Slider("Border width", ref theme.BorderWidth, 0f, 3f, format: "{0:0.0}", id: "border-width");
     NormalizeThemeShape(theme);
-    window.Slider("Gap", ref theme.Gap, 0f, 20f, window.AvailableWidth, format: "{0:0.0}", id: "gap");
-    window.Slider("Scrollbar width", ref theme.ScrollbarWidth, 6f, 20f, window.AvailableWidth, format: "{0:0.0}", id: "scrollbar-width");
-    window.Slider("Slider height", ref theme.SliderHeight, 14f, 36f, window.AvailableWidth, format: "{0:0.0}", id: "slider-height");
+    window.Slider("Gap", ref theme.Gap, 0f, 20f, format: "{0:0.0}", id: "gap");
+    window.Slider("Scrollbar width", ref theme.ScrollbarWidth, 6f, 20f, format: "{0:0.0}", id: "scrollbar-width");
+    window.Slider("Slider height", ref theme.SliderHeight, 14f, 36f, format: "{0:0.0}", id: "slider-height");
     window.Separator();
 
     ThemeSection(window, "Surfaces");
@@ -1091,42 +1091,42 @@ static void NormalizeThemeShape(Theme theme)
 }
 
 static void ThemeColor(Ui window, string label, ref Vellum.Rendering.Color color, string id, bool alpha = true)
-    => window.ColorPickerPopup(label, ref color, window.AvailableWidth, pickerWidth: 280f, alpha: alpha, id: id, openOnHover: false);
+    => window.ColorPickerPopup(label, ref color, pickerWidth: 280f, alpha: alpha, id: id, openOnHover: false);
 
 static void DrawQuickMenu(Ui popup, DemoState state)
 {
     popup.Label("Quick actions", color: popup.Theme.Accent);
 
-    if (popup.Button("Increment click count", width: popup.AvailableWidth).Clicked)
+    if (popup.Button("Increment click count", width: popup.AvailableWidth).Activated)
     {
         state.ClickCount++;
         popup.CloseAllPopups();
     }
 
-    if (popup.Button("Reset click count", width: popup.AvailableWidth).Clicked)
+    if (popup.Button("Reset click count", width: popup.AvailableWidth).Activated)
     {
         state.ClickCount = 0;
         popup.CloseAllPopups();
     }
 
-    if (popup.Button("Set action 1", width: popup.AvailableWidth).Clicked)
+    if (popup.Button("Set action 1", width: popup.AvailableWidth).Activated)
     {
         state.SelectedAction = 1;
         popup.CloseAllPopups();
     }
 
-    if (popup.MenuItem("Select theme: Dark", state.SelectedTheme == 0, closeOnActivate: true).Clicked)
+    if (popup.MenuItem("Select theme: Dark", state.SelectedTheme == 0, closeOnActivate: true).Activated)
     {
         state.SelectedTheme = 0;
     }
 
-    if (popup.MenuItem("Select theme: Light", state.SelectedTheme == 1, closeOnActivate: true).Clicked)
+    if (popup.MenuItem("Select theme: Light", state.SelectedTheme == 1, closeOnActivate: true).Activated)
     {
         state.SelectedTheme = 1;
     }
 
     Response moreButton = popup.Button("More actions", width: popup.AvailableWidth);
-    if (moreButton.Clicked && !state.MenuOpenedThisFrame)
+    if (moreButton.Activated && !state.MenuOpenedThisFrame)
     {
         if (popup.IsPopupOpen("more"))
             popup.ClosePopup("more");
@@ -1139,25 +1139,25 @@ static void DrawQuickMenu(Ui popup, DemoState state)
 
 static void DrawMoreQuickMenu(Ui nested, DemoState state)
 {
-    if (nested.Button("Set action 5", width: nested.AvailableWidth).Clicked)
+    if (nested.Button("Set action 5", width: nested.AvailableWidth).Activated)
     {
         state.SelectedAction = 5;
         nested.CloseAllPopups();
     }
 
-    if (nested.Button("Set action 10", width: nested.AvailableWidth).Clicked)
+    if (nested.Button("Set action 10", width: nested.AvailableWidth).Activated)
     {
         state.SelectedAction = 10;
         nested.CloseAllPopups();
     }
 
-    if (nested.Button("Clear action", width: nested.AvailableWidth).Clicked)
+    if (nested.Button("Clear action", width: nested.AvailableWidth).Activated)
     {
         state.SelectedAction = -1;
         nested.CloseAllPopups();
     }
 
-    if (nested.MenuItem("Toggle theme", closeOnActivate: true).Clicked)
+    if (nested.MenuItem("Toggle theme", closeOnActivate: true).Activated)
         state.SelectedTheme = state.SelectedTheme == 0 ? 1 : 0;
 }
 
@@ -1182,17 +1182,17 @@ static void DrawSettingsDialog(Ui modal, DemoState state)
     modal.Spacing(4);
 
     modal.Label("Theme", color: modal.Theme.TextSecondary);
-    modal.ComboBox("modalTheme", DemoState.ThemeOptions, ref state.SelectedTheme, modal.AvailableWidth, maxPopupHeight: 140f);
+    modal.ComboBox("modalTheme", DemoState.ThemeOptions, ref state.SelectedTheme, maxPopupHeight: 140f);
     modal.Spacing(8);
 
     using (modal.Row())
     {
         float halfWidth = MathF.Max(0, MathF.Floor((modal.AvailableWidth - modal.Theme.Gap) * 0.5f));
 
-        if (modal.Button("Cancel", width: halfWidth).Clicked)
+        if (modal.Button("Cancel", width: halfWidth).Activated)
             modal.CloseCurrentPopup();
 
-        if (modal.Button("Apply", width: modal.AvailableWidth).Clicked)
+        if (modal.Button("Apply", width: modal.AvailableWidth).Activated)
             modal.CloseCurrentPopup();
     }
 }
@@ -1410,7 +1410,7 @@ internal sealed class NoopBenchRenderer : IRenderer
     public void BeginFrame(RenderFrameInfo frame) { }
     public void Render(RenderList renderList) { }
     public void EndFrame() { }
-    public int CreateTexture(byte[] rgba, int width, int height) => _nextTextureId++;
+    public int CreateTexture(ReadOnlySpan<byte> rgba, int width, int height) => _nextTextureId++;
     public void DestroyTexture(int textureId) { }
 }
 

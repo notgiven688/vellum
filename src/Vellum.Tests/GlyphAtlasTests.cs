@@ -6,6 +6,52 @@ namespace Vellum.Tests;
 public sealed class GlyphAtlasTests
 {
     [Fact]
+    public void Ui_Releases_Replaced_Textures_After_The_Frame()
+    {
+        var renderer = new UiTestRenderer();
+        using var ui = UiTestSupport.CreateUi(renderer);
+        ui.Frame(200, 100, default, default, frame => frame.Label("First"));
+        Assert.Equal(1, renderer.CreateTextureCalls);
+        ui.Frame(200, 100, default, default, frame =>
+        {
+            frame.Label("First");
+            frame.Label("Ä");
+            frame.Label("Ω");
+            Assert.Equal(0, renderer.DestroyTextureCalls);
+        });
+
+        Assert.Equal(2, renderer.CreateTextureCalls);
+        Assert.Equal(renderer.CreateTextureCalls - 1, renderer.DestroyTextureCalls);
+        ui.Dispose();
+        Assert.Equal(renderer.CreateTextureCalls, renderer.DestroyTextureCalls);
+    }
+
+    [Fact]
+    public void Unsupported_Codepoints_Share_One_Missing_Glyph()
+    {
+        var renderer = new UiTestRenderer();
+        var atlas = UiTestSupport.CreateAtlas(renderer, [0x10FFFF]);
+        int uploads = renderer.CreateTextureCalls;
+        atlas.EnsureGlyphs([0x10FFFE]);
+        atlas.Upload(renderer);
+
+        Assert.Equal(uploads, renderer.CreateTextureCalls);
+        Assert.True(atlas.TryGetGlyph(0x10FFFF, out var first));
+        Assert.True(atlas.TryGetGlyph(0x10FFFE, out var second));
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public void Atlas_Widens_For_Oversized_Glyph()
+    {
+        var renderer = new UiTestRenderer();
+        var atlas = UiTestSupport.CreateAtlas(renderer, "W", pixelHeight: 1600);
+        Assert.True(atlas.TryGetGlyph('W', out var glyph));
+        Assert.True(glyph.Width > 512);
+        Assert.InRange(glyph.Right, 0f, atlas.AtlasWidth);
+    }
+
+    [Fact]
     public void Build_With_Whitespace_Only_Creates_Advance_Only_Glyph()
     {
         var renderer = new UiTestRenderer();
@@ -30,7 +76,8 @@ public sealed class GlyphAtlasTests
         var renderer = new UiTestRenderer();
         GlyphAtlas atlas = UiTestSupport.CreateAtlas(renderer, [(int)' '], lcd: false);
 
-        atlas.EnsureGlyphs(renderer, [(int)'A']);
+        atlas.EnsureGlyphs([(int)'A']);
+        atlas.Upload(renderer);
 
         Assert.Equal(1, renderer.CreateTextureCalls);
         Assert.Equal(0, renderer.DestroyTextureCalls);
@@ -50,13 +97,16 @@ public sealed class GlyphAtlasTests
         GlyphAtlas atlas = UiTestSupport.CreateAtlas(renderer, "AB", lcd: false);
 
         int firstTexture = atlas.TextureId;
-        atlas.EnsureGlyphs(renderer, [(int)'A']);
-        atlas.EnsureGlyphs(renderer, [(int)'B']);
+        atlas.EnsureGlyphs([(int)'A']);
+        atlas.Upload(renderer);
+        atlas.EnsureGlyphs([(int)'B']);
+        atlas.Upload(renderer);
         Assert.Equal(1, renderer.CreateTextureCalls);
         Assert.Equal(0, renderer.DestroyTextureCalls);
         Assert.Equal(firstTexture, atlas.TextureId);
 
-        atlas.EnsureGlyphs(renderer, [(int)'C']);
+        atlas.EnsureGlyphs([(int)'C']);
+        atlas.Upload(renderer);
 
         Assert.Equal(2, renderer.CreateTextureCalls);
         Assert.Equal(1, renderer.DestroyTextureCalls);
@@ -70,12 +120,15 @@ public sealed class GlyphAtlasTests
         var renderer = new UiTestRenderer();
         GlyphAtlas atlas = UiTestSupport.CreateAtlas(renderer, "A", lcd: false);
 
-        atlas.EnsureGlyphsForText(renderer, "\r\n");
-        atlas.EnsureGlyphsForText(renderer, "A\r\n");
+        atlas.EnsureGlyphsForText("\r\n");
+        atlas.Upload(renderer);
+        atlas.EnsureGlyphsForText("A\r\n");
+        atlas.Upload(renderer);
         Assert.Equal(1, renderer.CreateTextureCalls);
         Assert.Equal(0, renderer.DestroyTextureCalls);
 
-        atlas.EnsureGlyphsForText(renderer, "B\r\n");
+        atlas.EnsureGlyphsForText("B\r\n");
+        atlas.Upload(renderer);
         Assert.Equal(2, renderer.CreateTextureCalls);
         Assert.Equal(1, renderer.DestroyTextureCalls);
         Assert.True(atlas.TryGetGlyph('B', out _));
@@ -88,7 +141,8 @@ public sealed class GlyphAtlasTests
         var atlas = new GlyphAtlas(UiFont.Merge(UiFonts.DefaultSans, UiFonts.MaterialSymbols), 18f, lcd: false);
         int home = MaterialSymbols.Home[0];
 
-        atlas.Build(renderer, [(int)'A', home]);
+        atlas.EnsureGlyphs([(int)'A', home]);
+        atlas.Upload(renderer);
 
         Assert.True(atlas.TryGetGlyph('A', out GlyphInfo a));
         Assert.True(a.Width > 0f);
@@ -111,8 +165,10 @@ public sealed class GlyphAtlasTests
             lcd: false);
         int home = MaterialSymbols.Home[0];
 
-        defaultAtlas.Build(defaultRenderer, [home]);
-        adjustedAtlas.Build(adjustedRenderer, [home]);
+        defaultAtlas.EnsureGlyphs([home]);
+        defaultAtlas.Upload(defaultRenderer);
+        adjustedAtlas.EnsureGlyphs([home]);
+        adjustedAtlas.Upload(adjustedRenderer);
 
         Assert.True(defaultAtlas.TryGetGlyph(home, out GlyphInfo defaultHome));
         Assert.True(adjustedAtlas.TryGetGlyph(home, out GlyphInfo adjustedHome));

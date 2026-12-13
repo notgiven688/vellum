@@ -7,11 +7,11 @@ internal sealed class SoftwareTexture
 {
     private readonly byte[] _rgba;
 
-    public SoftwareTexture(int width, int height, byte[] rgba)
+    public SoftwareTexture(int width, int height, ReadOnlySpan<byte> rgba)
     {
         Width = width;
         Height = height;
-        _rgba = (byte[])rgba.Clone();
+        _rgba = rgba.ToArray();
     }
 
     public int Width { get; }

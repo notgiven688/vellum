@@ -356,6 +356,17 @@ public sealed partial class Ui
 
     private bool IsPopupOpen(int popupId) => _openPopupIds.Contains(popupId);
 
+    private bool RegisterPopupAnchor(int widgetId, int popupId, bool enabled)
+    {
+        if (RegisterFocusable(widgetId, enabled))
+            return true;
+
+        // While a popup owns tab navigation, its focused anchor can still handle
+        // keys for that popup. Never forward keys through another popup or modal.
+        return enabled && !_popupDismissedThisPress && _focusedId == widgetId &&
+            _openPopupIds.Count == _popupContext.Count + 1 && _openPopupIds[^1] == popupId;
+    }
+
     private bool IsRootPopupModal()
         => _openPopupIds.Count > 0 &&
            (_modalPopupIdsCurrent.Contains(_openPopupIds[0]) || _modalPopupIdsPrev.Contains(_openPopupIds[0]));

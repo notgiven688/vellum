@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 using Vellum.Rendering;
 using OpenTK.Graphics.OpenGL;
 
@@ -36,56 +36,30 @@ internal sealed class OpenTkRenderer : IRenderer, IDisposable
         in vec4 vColor;
 
         uniform sampler2D uTexture;
-        uniform int uLcdMaskPass;
+        uniform int uLcdPass;
 
         out vec4 fragColor;
 
         void main()
         {
-            vec4 color = uLcdMaskPass != 0 ? vec4(vColor.a) : vColor;
+            vec4 color = vColor;
+            if (uLcdPass == 1) color.rgb = vec3(color.a);
+            if (uLcdPass == 2) color.rgb *= color.a;
             fragColor = texture(uTexture, vTexCoord) * color;
         }
         """;
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    private readonly struct GpuVertex
-    {
-        public readonly float X;
-        public readonly float Y;
-        public readonly float U;
-        public readonly float V;
-        public readonly byte R;
-        public readonly byte G;
-        public readonly byte B;
-        public readonly byte A;
-
-        public GpuVertex(DrawVertex vertex, Color? overrideColor = null)
-        {
-            Color color = overrideColor ?? vertex.Color;
-            X = vertex.Pos.X;
-            Y = vertex.Pos.Y;
-            U = vertex.Uv.X;
-            V = vertex.Uv.Y;
-            R = color.R;
-            G = color.G;
-            B = color.B;
-            A = color.A;
-        }
-    }
 
     private readonly Dictionary<int, int> _textures = new();
     private readonly int _shader;
     private readonly int _viewportSizeLocation;
     private readonly int _textureLocation;
-    private readonly int _lcdMaskPassLocation;
+    private readonly int _lcdPassLocation;
     private readonly int _vao;
     private readonly int _vbo;
     private readonly int _ebo;
     private readonly int _solidTexture;
     private int _nextTextureId = 1;
     private RenderFrameInfo _frame = new(1, 1);
-    private GpuVertex[] _vertexUpload = [];
-    private uint[] _indexUpload = [];
     private bool _disposed;
 
     public OpenTkRenderer()
@@ -93,7 +67,7 @@ internal sealed class OpenTkRenderer : IRenderer, IDisposable
         _shader = CreateProgram(VertexShaderSource, FragmentShaderSource);
         _viewportSizeLocation = GL.GetUniformLocation(_shader, "uViewportSize");
         _textureLocation = GL.GetUniformLocation(_shader, "uTexture");
-        _lcdMaskPassLocation = GL.GetUniformLocation(_shader, "uLcdMaskPass");
+        _lcdPassLocation = GL.GetUniformLocation(_shader, "uLcdPass");
 
         _vao = GL.GenVertexArray();
         _vbo = GL.GenBuffer();
@@ -103,7 +77,7 @@ internal sealed class OpenTkRenderer : IRenderer, IDisposable
         GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
         GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
 
-        int stride = Marshal.SizeOf<GpuVertex>();
+        int stride = Unsafe.SizeOf<DrawVertex>();
         GL.EnableVertexAttribArray(0);
         GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, stride, 0);
         GL.EnableVertexAttribArray(1);
@@ -139,23 +113,23 @@ internal sealed class OpenTkRenderer : IRenderer, IDisposable
 
     public void Render(RenderList renderList)
     {
-        if (renderList.Commands.Count == 0 || renderList.Vertices.Count == 0 || renderList.Indices.Count == 0)
+        if (renderList.Commands.IsEmpty || renderList.Vertices.IsEmpty || renderList.Indices.IsEmpty)
             return;
-
-        EnsureUploadCapacity(renderList.Vertices.Count, renderList.Indices.Count);
-        for (int i = 0; i < renderList.Vertices.Count; i++)
-            _vertexUpload[i] = new GpuVertex(renderList.Vertices[i]);
-        renderList.Indices.CopyTo(_indexUpload);
 
         GL.UseProgram(_shader);
         GL.Uniform2f(_viewportSizeLocation, (float)Math.Max(1, _frame.LogicalWidth), (float)Math.Max(1, _frame.LogicalHeight));
         GL.Uniform1i(_textureLocation, 0);
-        GL.Uniform1i(_lcdMaskPassLocation, 0);
+        GL.Uniform1i(_lcdPassLocation, 0);
         GL.ActiveTexture(TextureUnit.Texture0);
 
-        UploadGeometry(renderList.Vertices.Count, renderList.Indices.Count);
-
         GL.BindVertexArray(_vao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
+        GL.BufferData(BufferTarget.ArrayBuffer, checked(renderList.Vertices.Length * Unsafe.SizeOf<DrawVertex>()),
+            renderList.Vertices, BufferUsage.StreamDraw);
+        GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
+        GL.BufferData(BufferTarget.ElementArrayBuffer, checked(renderList.Indices.Length * sizeof(uint)),
+            renderList.Indices, BufferUsage.StreamDraw);
+
         foreach (DrawCommand command in renderList.Commands)
         {
             ApplyClip(command);
@@ -187,10 +161,12 @@ internal sealed class OpenTkRenderer : IRenderer, IDisposable
     {
     }
 
-    public int CreateTexture(byte[] rgba, int width, int height)
+    public int CreateTexture(ReadOnlySpan<byte> rgba, int width, int height)
     {
-        if (rgba.Length == 0 || width <= 0 || height <= 0)
-            return -1;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (rgba.Length != checked(width * height * 4))
+            throw new ArgumentException("Texture data must be tightly packed RGBA8.", nameof(rgba));
 
         int texture = GL.GenTexture();
         GL.BindTexture(TextureTarget.Texture2d, texture);
@@ -235,41 +211,18 @@ internal sealed class OpenTkRenderer : IRenderer, IDisposable
         GL.TexParameteri(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
     }
 
-    private void UploadGeometry(int vertexCount, int indexCount)
-    {
-        GL.BindVertexArray(_vao);
-        GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
-        GL.BufferData(BufferTarget.ArrayBuffer, vertexCount * Marshal.SizeOf<GpuVertex>(), _vertexUpload, BufferUsage.StreamDraw);
-        GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
-        GL.BufferData(BufferTarget.ElementArrayBuffer, indexCount * sizeof(uint), _indexUpload, BufferUsage.StreamDraw);
-    }
-
-    private void EnsureUploadCapacity(int vertexCount, int indexCount)
-    {
-        if (_vertexUpload.Length < vertexCount)
-            _vertexUpload = new GpuVertex[GrowCapacity(_vertexUpload.Length, vertexCount)];
-        if (_indexUpload.Length < indexCount)
-            _indexUpload = new uint[GrowCapacity(_indexUpload.Length, indexCount)];
-    }
-
-    private static int GrowCapacity(int current, int required)
-    {
-        int next = Math.Max(256, current);
-        while (next < required)
-            next *= 2;
-        return next;
-    }
-
     private void DrawLcdCommand(DrawCommand command, int texture)
     {
-        GL.Uniform1i(_lcdMaskPassLocation, 1);
+        GL.Uniform1i(_lcdPassLocation, 1);
         GL.BlendEquation(BlendEquationMode.FuncAdd);
         GL.BlendFunc(BlendingFactor.Zero, BlendingFactor.OneMinusSrcColor);
         DrawCommand(command, texture);
 
-        GL.Uniform1i(_lcdMaskPassLocation, 0);
+        // Scale the added RGB by tint alpha. The texture RGB already carries coverage.
+        GL.Uniform1i(_lcdPassLocation, 2);
         GL.BlendFunc(BlendingFactor.One, BlendingFactor.One);
         DrawCommand(command, texture);
+        GL.Uniform1i(_lcdPassLocation, 0);
         SetAlphaBlend();
     }
 
@@ -287,13 +240,9 @@ internal sealed class OpenTkRenderer : IRenderer, IDisposable
             return;
         }
 
-        int x = (int)MathF.Floor(command.ClipRect.X * _frame.ScaleX);
-        int y = _frame.FramebufferHeight - (int)MathF.Ceiling((command.ClipRect.Y + command.ClipRect.Height) * _frame.ScaleY);
-        int width = (int)MathF.Ceiling(command.ClipRect.Width * _frame.ScaleX);
-        int height = (int)MathF.Ceiling(command.ClipRect.Height * _frame.ScaleY);
-
+        var clip = _frame.GetFramebufferClip(command.ClipRect);
         GL.Enable(EnableCap.ScissorTest);
-        GL.Scissor(x, y, Math.Max(0, width), Math.Max(0, height));
+        GL.Scissor(clip.X, _frame.FramebufferHeight - clip.Y - clip.Height, clip.Width, clip.Height);
     }
 
     private static void DrawCommand(DrawCommand command, int texture)

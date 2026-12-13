@@ -8,18 +8,100 @@ namespace Vellum.Tests;
 public sealed class SoftwareRendererTests
 {
     [Fact]
+    public void FractionalClipPreservesBothPartiallyCoveredEdges()
+    {
+        using var renderer = new SoftwareRenderer(80, 80);
+        var painter = new Painter();
+        painter.PushClip(1, 1, 4, 4);
+        painter.FillRect(0, 0, 10, 10, Color.Red);
+        painter.PopClip();
+        renderer.BeginFrame(new RenderFrameInfo(64, 64, 80, 80));
+        renderer.Render(painter.RenderList);
+        renderer.EndFrame();
+
+        Assert.Equal(Color.Transparent, renderer.GetPixel(0, 0));
+        Assert.Equal(Color.Red, renderer.GetPixel(1, 1));
+        Assert.Equal(Color.Red, renderer.GetPixel(6, 6));
+        Assert.Equal(Color.Transparent, renderer.GetPixel(7, 7));
+    }
+
+    [Fact]
+    public void TranslucentLcdQuadAppliesTintAlphaOncePerPixel()
+    {
+        using var renderer = new SoftwareRenderer(8, 8, new Color(40, 40, 40));
+        Span<byte> rgba = stackalloc byte[] { 255, 128, 64, 255 };
+        int texture = renderer.CreateTexture(rgba, 1, 1);
+        rgba.Clear();
+
+        var painter = new Painter();
+        painter.AddTexturedQuad(0, 0, 8, 8, texture, 0, 0, 1, 1, new Color(200, 120, 80, 128), lcd: true);
+        renderer.BeginFrame(new RenderFrameInfo(8, 8));
+        renderer.Render(painter.RenderList);
+        renderer.EndFrame();
+
+        var expected = new Color(120, 60, 45);
+        Assert.Equal(expected, renderer.GetPixel(1, 3));
+        Assert.Equal(expected, renderer.GetPixel(3, 3));
+        Assert.Equal(expected, renderer.GetPixel(3, 1));
+    }
+
+    [Fact]
+    public void AdjacentTrianglesCoverEachPixelCenterExactlyOnce()
+    {
+        using var renderer = new SoftwareRenderer(10, 10, Color.Black);
+        var painter = new Painter();
+        var tint = new Color(200, 200, 200, 128);
+        painter.FillRect(0.5f, 0.5f, 4, 8, tint);
+        painter.FillRect(4.5f, 0.5f, 4, 8, tint);
+        renderer.BeginFrame(new RenderFrameInfo(10, 10));
+        renderer.Render(painter.RenderList);
+        renderer.EndFrame();
+
+        for (int y = 0; y < 10; y++)
+        for (int x = 0; x < 10; x++)
+            Assert.Equal(x < 8 && y < 8 ? new Color(100, 100, 100) : Color.Black, renderer.GetPixel(x, y));
+    }
+
+    [Fact]
+    public void TextureUploadsRequirePositiveDimensionsAndTightlyPackedRgba()
+    {
+        using var renderer = new SoftwareRenderer(1, 1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => renderer.CreateTexture([], 0, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => renderer.CreateTexture([], 1, -1));
+        Assert.Throws<ArgumentException>(() => renderer.CreateTexture([1, 2, 3], 1, 1));
+        Assert.Throws<ArgumentException>(() => renderer.CreateTexture([1, 2, 3, 4, 5], 1, 1));
+    }
+
+    [Fact]
+    public void ExpandingAtlasDoesNotChangeEarlierTextInTheSameFrame()
+    {
+        using var renderer = new SoftwareRenderer(180, 90);
+        using var ui = new Ui(renderer) { Lcd = false, RootPadding = 0 };
+        Response first = default;
+        ui.Frame(180, 90, Vector2.Zero, default, frame => first = frame.Label("Hello"));
+        int byteCount = (int)first.H * renderer.Width * 4;
+        byte[] expected = renderer.Pixels[..byteCount];
+        Assert.Contains(expected, value => value != 0);
+
+        ui.Frame(180, 90, Vector2.Zero, default, frame =>
+        {
+            frame.Label("Hello");
+            frame.Label("Grüße");
+            frame.Label("Café");
+        });
+
+        Assert.Equal(expected, renderer.Pixels[..byteCount]);
+    }
+
+    [Fact]
     public void SoftwareRendererRasterizesSolidTriangles()
     {
         using var renderer = new SoftwareRenderer(24, 24);
-        var list = new RenderList();
-        list.Vertices.Add(new DrawVertex(new Vector2(4, 4), Vector2.Zero, Color.Red));
-        list.Vertices.Add(new DrawVertex(new Vector2(20, 4), Vector2.Zero, Color.Red));
-        list.Vertices.Add(new DrawVertex(new Vector2(4, 20), Vector2.Zero, Color.Red));
-        list.Indices.AddRange([0, 1, 2]);
-        list.Commands.Add(new DrawCommand(RenderTextureIds.Solid, 0, 3, default));
+        var painter = new Painter();
+        painter.FillTriangle(new Vector2(4, 4), new Vector2(20, 4), new Vector2(4, 20), Color.Red);
 
         renderer.BeginFrame(new RenderFrameInfo(24, 24));
-        renderer.Render(list);
+        renderer.Render(painter.RenderList);
         renderer.EndFrame();
 
         Assert.Equal(Color.Red, renderer.GetPixel(7, 7));
@@ -38,16 +120,13 @@ public sealed class SoftwareRendererTests
             255, 255, 255, 255
         ], 2, 2);
 
-        var list = new RenderList();
-        list.Vertices.Add(new DrawVertex(new Vector2(2, 2), new Vector2(0, 0), Color.Blue));
-        list.Vertices.Add(new DrawVertex(new Vector2(18, 2), new Vector2(1, 0), Color.Blue));
-        list.Vertices.Add(new DrawVertex(new Vector2(18, 18), new Vector2(1, 1), Color.Blue));
-        list.Vertices.Add(new DrawVertex(new Vector2(2, 18), new Vector2(0, 1), Color.Blue));
-        list.Indices.AddRange([0, 1, 2, 0, 2, 3]);
-        list.Commands.Add(new DrawCommand(texture, 0, 6, new ClipRect(4, 4, 8, 8), HasClip: true));
+        var painter = new Painter();
+        painter.PushClip(4, 4, 8, 8);
+        painter.AddTexturedQuad(2, 2, 16, 16, texture, 0, 0, 1, 1, Color.Blue);
+        painter.PopClip();
 
         renderer.BeginFrame(new RenderFrameInfo(20, 20));
-        renderer.Render(list);
+        renderer.Render(painter.RenderList);
         renderer.EndFrame();
 
         Assert.Equal(Color.Blue, renderer.GetPixel(6, 6));
@@ -66,7 +145,7 @@ public sealed class SoftwareRendererTests
         };
 
         bool isChecked = true;
-        ui.Frame(260, 120, new Vector2(34, 30), false, frame =>
+        ui.Frame(260, 120, new Vector2(34, 30), default, frame =>
         {
             frame.Button("Save");
             frame.Checkbox("Enabled", ref isChecked);

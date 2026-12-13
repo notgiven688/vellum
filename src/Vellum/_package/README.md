@@ -8,60 +8,52 @@ Install:
 dotnet add package VellumUI
 ```
 
-Vellum is backend-neutral. Application code builds UI with `Ui`; a host backend owns the window, collects input, implements `Vellum.Rendering.IRenderer`, and turns `RenderList` data into graphics API calls. The package ships the core UI library, not a ready-made desktop host.
+The package contains the core UI library. The [OpenTK demo](https://github.com/notgiven688/vellum/tree/main/src/Vellum.Demo) shows how a host collects input and implements `Vellum.Rendering.IRenderer`.
 
-Basic usage:
+## Basic usage
+
+The host supplies an `IRenderer`, logical mouse coordinates, and one `UiInputState` per frame. Keep `Ui` and the values you edit alive across frames. The host loop below assumes `app` provides the window and input.
 
 ```csharp
-using System.Numerics;
 using Vellum;
-using Vellum.Rendering;
 
-IRenderer renderer = /* your backend */;
-var ui = new Ui(renderer)
-{
-    Theme = ThemePresets.Dark()
-};
-
-var state = new AppState();
+using var ui = new Ui(renderer) { Theme = ThemePresets.Dark() };
+string name = "Crate";
+float mass = 2f;
+int iterations = 8;
 
 while (app.Running)
 {
-    Vector2 mouse = app.MousePosition;
     UiInputState input = app.BuildUiInput();
-
-    ui.Frame(app.Width, app.Height, mouse, input, state, static (root, state) =>
+    ui.Frame(app.Width, app.Height, app.MousePosition, input, root =>
     {
-        root.FillViewport(root.Theme.SurfaceBg);
+        using var width = root.MaxWidth(360f, UiAlign.Center);
+        root.Heading("Rigid body");
+        root.Label("Name");
+        root.TextField("name", ref name);
+        root.Slider("Mass", ref mass, 0.1f, 50f, format: "{0:0.0} kg");
+        root.Drag("Iterations", ref iterations, min: 1, max: 64);
 
-        root.Panel(320f, state, static (panel, state) =>
+        if (root.Button("Reset").Activated)
         {
-            panel.Heading("Hello");
-
-            if (panel.Button("Increment").Clicked)
-                state.Clicks++;
-
-            panel.Label($"Clicks: {state.Clicks}");
-        });
+            mass = 2f;
+            iterations = 8;
+        }
     });
-
-    bool wantsMouse = ui.WantsCaptureMouse;
-    bool wantsKeyboard = ui.WantsCaptureKeyboard;
-}
-
-sealed class AppState
-{
-    public int Clicks;
 }
 ```
 
-The current widget set includes labels, panels, buttons, checkboxes, switches, radio buttons, selectables, combo boxes, sliders, drag controls, color pickers, text fields, text areas, progress bars, histograms, spinners, scroll areas, tables, tabs, tree views, menu bars, cascading menus, popups, tooltips, movable windows, dock spaces, and custom canvas drawing.
+Editors use the remaining width by default. `Activated` accepts a pointer click or keyboard submission. Check `Changed` to react to a new value. After each frame, use `ui.WantsCaptureMouse` and `ui.WantsCaptureKeyboard` to decide which input to pass on to the rest of the application.
+
+See the [quickstart](https://notgiven688.github.io/vellum/docs/docs/quickstart.html) and [migration guide](https://notgiven688.github.io/vellum/docs/docs/guides/migration.html).
+
+The current widget set includes labels, panels, buttons, checkboxes, switches, radio buttons, selectables, combo boxes, sliders, drag controls, color pickers, text fields, text areas, progress bars, histograms, spinners, scroll areas, virtual lists, tables, tabs, tree views, menu bars, cascading menus, popups, tooltips, movable windows, dock spaces, and custom canvas drawing.
 
 Windows keep their persistent state in `WindowState`. Docking is opt-in through `DockingState`:
 
 ```csharp
 var docking = new DockingState();
-var inspector = new WindowState(new Vector2(40f, 40f), new Vector2(320f, 220f));
+var inspector = new WindowState(new System.Numerics.Vector2(40f, 40f), new System.Numerics.Vector2(320f, 220f));
 
 ui.Docking = docking;
 
@@ -78,4 +70,4 @@ ui.Frame(width, height, mouse, input, root =>
 
 Vellum includes a lightweight TrueType loader, glyph rasterizer, atlas manager, a default embedded text font, and a bundled Material Symbols Outlined font exposed as `UiFonts.MaterialSymbols` and `MaterialSymbols.Font`. Custom fonts can be assigned with `TrueTypeFont.FromFile(...)`; merged fallback stacks can be assigned with `UiFont.Merge(...)` and tuned with `UiFont.Source(...)`.
 
-Implement `IRenderer` to connect Vellum to your graphics backend.
+Implement `IRenderer` to connect Vellum to your graphics backend. Consume the read-only geometry spans during `Render` and upload or copy texture pixels during `CreateTexture`. See the [backend guide](https://notgiven688.github.io/vellum/docs/docs/guides/backends.html) for the vertex layout, clipping, and blending.

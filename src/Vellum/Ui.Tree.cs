@@ -82,14 +82,13 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         bool toggled = false;
         bool opened = false;
         bool closed = false;
         bool currentOpen = nodeState.Open;
-        if (clicked)
+        if (clicked || submitted)
         {
             currentOpen = !nodeState.Open;
             nodeState.Open = currentOpen;
@@ -122,7 +121,7 @@ public sealed partial class Ui
             hover,
             pressed,
             clicked,
-            focused: focused,
+            focused: focused, submitted: submitted,
             changed: toggled,
             disabled: !enabled,
             toggled: toggled,
@@ -167,8 +166,7 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         var visuals = GetSelectableVisuals(enabled, hover, pressed, selected, focused);
         _painter.DrawRect(x, y, w, h, visuals.Fill, default, 0f, FrameRadius);
@@ -187,8 +185,8 @@ public sealed partial class Ui
             hover,
             pressed,
             clicked,
-            focused: focused,
-            changed: clicked,
+            focused: focused, submitted: submitted,
+            changed: (clicked || submitted) && !selected,
             disabled: !enabled);
     }
 

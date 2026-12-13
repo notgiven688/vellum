@@ -11,6 +11,9 @@ The user API is the surface application code uses to build interfaces:
 - `UiWidgetKind`
 - `Response`
 - `WindowState`
+- `DockingState` and `DockPlacement`
+- `TableColumn`, `Ui.TableBuilder`, and `Ui.TableRowBuilder`
+- `Ui.LayoutScopeHandle`, `Ui.DisabledScopeHandle`, and `Ui.IdScopeHandle`
 - `UiCanvas`
 - `Theme`
 - `ThemePresets`

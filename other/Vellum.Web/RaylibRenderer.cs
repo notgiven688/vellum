@@ -71,9 +71,13 @@ internal sealed unsafe class RaylibRenderer : IRenderer
     // IRenderer: textures
     // -------------------------------------------------------------------------
 
-    public int CreateTexture(byte[] rgba, int width, int height)
+    public int CreateTexture(ReadOnlySpan<byte> rgba, int width, int height)
     {
-        if (rgba.Length == 0 || width == 0 || height == 0) return -1;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (rgba.Length != checked(width * height * 4))
+            throw new ArgumentException("Texture data must be tightly packed RGBA8.", nameof(rgba));
+
         Texture2D tex;
         fixed (byte* ptr = rgba)
         {
@@ -108,7 +112,7 @@ internal sealed unsafe class RaylibRenderer : IRenderer
 
     private void DrawRenderList(RenderList renderList)
     {
-        if (renderList.Commands.Count == 0) return;
+        if (renderList.Commands.IsEmpty) return;
 
         bool clipActive = false;
         Vellum.Rendering.ClipRect activeClip = default;
@@ -190,7 +194,9 @@ internal sealed unsafe class RaylibRenderer : IRenderer
             if (!TryCollectQuad(renderList, i, quad))
                 continue;
 
-            var tint = lcdMaskPass ? GetLcdMaskTint(quad[0].Color) : quad[0].Color;
+            var tint = quad[0].Color;
+            if (cmd.Lcd)
+                tint = lcdMaskPass ? new(tint.A, tint.A, tint.A, tint.A) : PremultiplyTint(tint);
             DrawTexturedQuad(texture, quad, tint);
         }
     }
@@ -261,24 +267,18 @@ internal sealed unsafe class RaylibRenderer : IRenderer
     private static void SetAlphaBlend()
         => Rlgl.SetBlendMode(BlendMode.Alpha);
 
-    private static Vellum.Rendering.Color GetLcdMaskTint(Vellum.Rendering.Color tint)
-        => new(tint.A, tint.A, tint.A, tint.A);
+    // The LCD tint pass uses additive blending, so apply tint alpha to RGB once.
+    private static Vellum.Rendering.Color PremultiplyTint(Vellum.Rendering.Color tint) =>
+        new((byte)((tint.R * tint.A + 127) / 255),
+            (byte)((tint.G * tint.A + 127) / 255),
+            (byte)((tint.B * tint.A + 127) / 255), tint.A);
 
-    private void BeginClip(Vellum.Rendering.ClipRect clip)
+    private void BeginClip(ClipRect logicalClip)
     {
-        int x1 = (int)MathF.Floor(clip.X * _frame.ScaleX);
-        int y1 = _frame.FramebufferHeight - (int)MathF.Ceiling((clip.Y + clip.Height) * _frame.ScaleY);
-        int x2 = (int)MathF.Ceiling((clip.X + clip.Width) * _frame.ScaleX);
-        int y2 = _frame.FramebufferHeight - (int)MathF.Floor(clip.Y * _frame.ScaleY);
-
-        x1 = Math.Clamp(x1, 0, _frame.FramebufferWidth);
-        y1 = Math.Clamp(y1, 0, _frame.FramebufferHeight);
-        x2 = Math.Clamp(x2, 0, _frame.FramebufferWidth);
-        y2 = Math.Clamp(y2, 0, _frame.FramebufferHeight);
-
+        var clip = _frame.GetFramebufferClip(logicalClip);
         Rlgl.DrawRenderBatchActive();
         Rlgl.EnableScissorTest();
-        Rlgl.Scissor(x1, y1, Math.Max(0, x2 - x1), Math.Max(0, y2 - y1));
+        Rlgl.Scissor(clip.X, _frame.FramebufferHeight - clip.Y - clip.Height, clip.Width, clip.Height);
     }
 
     private static void EndClip()

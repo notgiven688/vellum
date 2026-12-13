@@ -18,9 +18,9 @@ public interface IRenderer
     /// Renders the frame draw data produced by Vellum.
     /// </summary>
     /// <remarks>
-    /// Draw commands must be submitted in order. Vertices and clip rectangles are
-    /// expressed in logical pixels; convert clipping to framebuffer pixels when
-    /// required by the graphics API.
+    /// Submit commands in order. Vellum reuses the buffers after this call.
+    /// Upload or copy any data that must outlive the call. Vertices and clip
+    /// rectangles use logical pixels. See <see cref="RenderFrameInfo.GetFramebufferClip"/>.
     /// </remarks>
     void Render(RenderList renderList);
 
@@ -30,12 +30,15 @@ public interface IRenderer
     void EndFrame();
 
     /// <summary>
-    /// Uploads tightly packed non-empty RGBA8 pixels and returns a non-zero backend texture id.
+    /// Uploads tightly packed RGBA8 pixels and returns a positive backend texture ID.
     /// </summary>
-    int CreateTexture(byte[] rgba, int width, int height);
+    /// <remarks>Both dimensions are positive. The span contains exactly width × height × 4
+    /// bytes, in top-to-bottom row order. Consume or copy the data before returning.</remarks>
+    int CreateTexture(ReadOnlySpan<byte> rgba, int width, int height);
 
     /// <summary>
-    /// Releases a texture id previously returned by <see cref="CreateTexture"/>.
+    /// Releases a texture ID previously returned by <see cref="CreateTexture"/>.
+    /// Defer native resource destruction if a queued draw still references the texture.
     /// </summary>
     void DestroyTexture(int textureId);
 }

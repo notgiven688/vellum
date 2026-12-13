@@ -112,7 +112,7 @@ public sealed class UiTabTreeTooltipTests
             anchor = default;
             shown = false;
 
-            ui.Frame(240, 120, mouse, false, frame =>
+            ui.Frame(240, 120, mouse, default, frame =>
             {
                 anchor = frame.Button("Hover me");
                 shown = frame.Tooltip(anchor, text);
@@ -144,7 +144,7 @@ public sealed class UiTabTreeTooltipTests
 
         bool shown = false;
 
-        ui.Frame(120, 80, Vector2.Zero, false, frame =>
+        ui.Frame(120, 80, Vector2.Zero, default, frame =>
         {
             shown = frame.Tooltip(118, 78, "Tooltip text that should clamp", maxWidth: 90f);
         });

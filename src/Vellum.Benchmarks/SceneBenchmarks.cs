@@ -62,7 +62,7 @@ public class SceneBenchmarks
                 for (int i = 0; i < 8; i++)
                 {
                     using (panel.Id(i))
-                        panel.Slider(state.SliderLabels[i], ref state.SliderValues[i], 0f, 1f, panel.AvailableWidth, format: "{0:0.00}");
+                        panel.Slider(state.SliderLabels[i], ref state.SliderValues[i], 0f, 1f, format: "{0:0.00}");
                 }
             });
         }
@@ -76,9 +76,9 @@ public class SceneBenchmarks
             ui.Panel(ui.AvailableWidth, state, static (panel, state) =>
             {
                 panel.Heading("Text");
-                panel.TextField("Title", ref state.TitleText, panel.AvailableWidth, placeholder: "Name");
-                panel.TextField("Search", ref state.SearchText, panel.AvailableWidth, placeholder: "Filter rows");
-                panel.TextArea("Notes", ref state.NotesText, panel.AvailableWidth, 220f);
+                panel.TextField("Title", ref state.TitleText, placeholder: "Name");
+                panel.TextField("Search", ref state.SearchText, placeholder: "Filter rows");
+                panel.TextArea("Notes", ref state.NotesText, height: 220f);
                 panel.Separator();
                 for (int i = 0; i < 18; i++)
                     panel.Label(state.WrappedLabels[i], maxWidth: panel.AvailableWidth, wrap: TextWrapMode.WordWrap);
@@ -104,6 +104,16 @@ public class SceneBenchmarks
         }
     };
 
+    private static readonly Action<Ui, BenchmarkState> s_virtualListScene = static (ui, state) =>
+    {
+        ui.FillViewport(state.Theme.SurfaceBg);
+        using var width = ui.MaxWidth(520f);
+        ui.VirtualList("objects", 10_000, 32f, state, static (row, index, state) =>
+        {
+            row.Selectable(state.ListItems[index % state.ListItems.Length], state.SelectedIndex == index);
+        }, height: 560f);
+    };
+
     private static readonly Action<Ui, BenchmarkState> s_tableScene = static (ui, state) =>
     {
         ui.FillViewport(state.Theme.SurfaceBg);
@@ -121,7 +131,7 @@ public class SceneBenchmarks
                         row.Cell(state.TableStates[state.CurrentTableRow]);
                         row.Cell(state, static (cell, state) =>
                         {
-                            cell.ProgressBar(state.TableProgress[state.CurrentTableRow], cell.AvailableWidth, height: 18f);
+                            cell.ProgressBar(state.TableProgress[state.CurrentTableRow], height: 18f);
                         });
                     });
 
@@ -141,10 +151,10 @@ public class SceneBenchmarks
             ui.Panel(ui.AvailableWidth, state, static (panel, state) =>
             {
                 panel.Heading("Telemetry");
-                panel.Histogram(state.HistogramValues, panel.AvailableWidth, 110f, overlay: "frame samples");
-                panel.ProgressBar(0.18f, panel.AvailableWidth, overlay: "UI budget");
-                panel.ProgressBar(0.62f, panel.AvailableWidth, overlay: "physics");
-                panel.ProgressBar(0.41f, panel.AvailableWidth, overlay: "render");
+                panel.Histogram(state.HistogramValues, height: 110f, overlay: "frame samples");
+                panel.ProgressBar(0.18f, overlay: "UI budget");
+                panel.ProgressBar(0.62f, overlay: "physics");
+                panel.ProgressBar(0.41f, overlay: "render");
                 panel.Separator();
                 panel.Image(state.CheckerTexture, panel.AvailableWidth, 120f, tint: new Color(255, 255, 255, 210));
             });
@@ -159,10 +169,10 @@ public class SceneBenchmarks
             ui.Panel(ui.AvailableWidth, state, static (panel, state) =>
             {
                 panel.Heading("Color");
-                panel.ColorPicker("Accent", ref state.Accent, panel.AvailableWidth, alpha: true, id: "accent");
+                panel.ColorPicker("Accent", ref state.Accent, alpha: true, id: "accent");
                 panel.Separator();
-                panel.ColorPickerPopup("Panel", ref state.PanelColor, panel.AvailableWidth, pickerWidth: 300f, id: "panel", openOnHover: false);
-                panel.ColorPickerPopup("Text", ref state.TextColor, panel.AvailableWidth, pickerWidth: 300f, id: "text", openOnHover: false);
+                panel.ColorPickerPopup("Panel", ref state.PanelColor, pickerWidth: 300f, id: "panel", openOnHover: false);
+                panel.ColorPickerPopup("Text", ref state.TextColor, pickerWidth: 300f, id: "text", openOnHover: false);
             });
         }
     };
@@ -192,12 +202,12 @@ public class SceneBenchmarks
         ui.Window("Inspector", state.InspectorWindow, 320f, state, static (window, state) =>
         {
             window.Label("Selected object", color: window.Theme.Accent);
-            window.TextField("Name", ref state.TitleText, window.AvailableWidth);
+            window.TextField("Name", ref state.TitleText);
             window.Separator();
             for (int i = 0; i < 10; i++)
             {
                 using (window.Id(i))
-                    window.Slider(state.SliderLabels[i % state.SliderLabels.Length], ref state.SliderValues[i % state.SliderValues.Length], 0f, 1f, window.AvailableWidth, format: "{0:0.00}");
+                    window.Slider(state.SliderLabels[i % state.SliderLabels.Length], ref state.SliderValues[i % state.SliderValues.Length], 0f, 1f, format: "{0:0.00}");
             }
         }, resizable: true, closable: true);
 
@@ -219,17 +229,17 @@ public class SceneBenchmarks
 
                 state.CurrentTableRow = 0;
             }, width: window.AvailableWidth, cellPadding: new EdgeInsets(2f, 5f));
-            window.Histogram(state.HistogramValues, window.AvailableWidth, 76f);
+            window.Histogram(state.HistogramValues, height: 76f);
         }, resizable: true, closable: true);
 
         ui.Window("Theme", state.ThemeWindow, 300f, state, static (window, state) =>
         {
             Theme theme = state.Theme;
-            window.ColorPickerPopup("Accent", ref theme.Accent, window.AvailableWidth, id: "theme-accent", openOnHover: false);
-            window.ColorPickerPopup("Button", ref theme.ButtonBg, window.AvailableWidth, id: "theme-button", openOnHover: false);
-            window.Slider("Radius", ref theme.BorderRadius, 0f, 14f, window.AvailableWidth, format: "{0:0.0}");
-            window.Slider("Border", ref theme.BorderWidth, 0f, 3f, window.AvailableWidth, format: "{0:0.0}");
-            window.Slider("Gap", ref theme.Gap, 0f, 20f, window.AvailableWidth, format: "{0:0.0}");
+            window.ColorPickerPopup("Accent", ref theme.Accent, id: "theme-accent", openOnHover: false);
+            window.ColorPickerPopup("Button", ref theme.ButtonBg, id: "theme-button", openOnHover: false);
+            window.Slider("Radius", ref theme.BorderRadius, 0f, 14f, format: "{0:0.0}");
+            window.Slider("Border", ref theme.BorderWidth, 0f, 3f, format: "{0:0.0}");
+            window.Slider("Gap", ref theme.Gap, 0f, 20f, format: "{0:0.0}");
         }, resizable: true, closable: false);
     };
 
@@ -239,12 +249,12 @@ public class SceneBenchmarks
 
         window.Label("Live theme editor", color: theme.Accent);
         window.Checkbox("LCD text", ref theme.UseLcdText, width: window.AvailableWidth);
-        window.Slider("Corner radius", ref theme.BorderRadius, 0f, 14f, window.AvailableWidth, format: "{0:0.0}", id: "border-radius");
-        window.Slider("Border width", ref theme.BorderWidth, 0f, 3f, window.AvailableWidth, format: "{0:0.0}", id: "border-width");
+        window.Slider("Corner radius", ref theme.BorderRadius, 0f, 14f, format: "{0:0.0}", id: "border-radius");
+        window.Slider("Border width", ref theme.BorderWidth, 0f, 3f, format: "{0:0.0}", id: "border-width");
         NormalizeThemeShape(theme);
-        window.Slider("Gap", ref theme.Gap, 0f, 20f, window.AvailableWidth, format: "{0:0.0}", id: "gap");
-        window.Slider("Scrollbar width", ref theme.ScrollbarWidth, 6f, 20f, window.AvailableWidth, format: "{0:0.0}", id: "scrollbar-width");
-        window.Slider("Slider height", ref theme.SliderHeight, 14f, 36f, window.AvailableWidth, format: "{0:0.0}", id: "slider-height");
+        window.Slider("Gap", ref theme.Gap, 0f, 20f, format: "{0:0.0}", id: "gap");
+        window.Slider("Scrollbar width", ref theme.ScrollbarWidth, 6f, 20f, format: "{0:0.0}", id: "scrollbar-width");
+        window.Slider("Slider height", ref theme.SliderHeight, 14f, 36f, format: "{0:0.0}", id: "slider-height");
         window.Separator();
 
         ThemeEditorSection(window, "Surfaces");
@@ -351,7 +361,7 @@ public class SceneBenchmarks
     }
 
     private static void ThemeEditorColor(Ui window, string label, ref Color color, string id)
-        => window.ColorPickerPopup(label, ref color, window.AvailableWidth, pickerWidth: 280f, id: id, openOnHover: false);
+        => window.ColorPickerPopup(label, ref color, pickerWidth: 280f, id: id, openOnHover: false);
 
     private static void NormalizeThemeShape(Theme theme)
     {
@@ -371,6 +381,7 @@ public class SceneBenchmarks
         new("ControlsGrid", s_controlsScene),
         new("TextEditing", s_textEditingScene),
         new("ScrollAreaRows", s_scrollAreaScene),
+        new("VirtualList10000", s_virtualListScene),
         new("TableRows", s_tableScene),
         new("PlotsAndImage", s_plotScene),
         new("ColorPicker", s_colorPickerScene),
@@ -423,6 +434,9 @@ public class SceneBenchmarks
 
     [Benchmark]
     public int ScrollAreaRows() => RunFrame(s_scrollAreaScene);
+
+    [Benchmark]
+    public int VirtualList10000() => RunFrame(s_virtualListScene);
 
     [Benchmark]
     public int TableRows() => RunFrame(s_tableScene);
@@ -642,16 +656,16 @@ public class SceneBenchmarks
 
         public void Render(RenderList renderList)
         {
-            CommandCount = renderList.Commands.Count;
-            VertexCount = renderList.Vertices.Count;
-            IndexCount = renderList.Indices.Count;
+            CommandCount = renderList.Commands.Length;
+            VertexCount = renderList.Vertices.Length;
+            IndexCount = renderList.Indices.Length;
         }
 
         public void EndFrame()
         {
         }
 
-        public int CreateTexture(byte[] rgba, int width, int height) => _nextTextureId++;
+        public int CreateTexture(ReadOnlySpan<byte> rgba, int width, int height) => _nextTextureId++;
 
         public void DestroyTexture(int textureId)
         {

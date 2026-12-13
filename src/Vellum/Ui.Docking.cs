@@ -968,103 +968,24 @@ public sealed partial class Ui
             scrollThumbPressed = activeRuntime.DraggingScrollThumb && _activeId == scrollId && IsMouseDown(UiMouseButton.Left);
         }
 
-        Painter RenderDockContentPass(float availableWidth, out float passContentHeight)
-        {
-            var parentPainter = _painter;
-            var passPainter = AcquireDeferredPainter();
-            _painter = passPainter;
-
-            int previousWindowContextId = _windowContextId;
-            _windowContextId = activeRequest.WindowId;
-            _idStack.Push(activeRequest.WindowId);
-            _painter.PushClip(contentX, contentY, availableWidth, contentH);
-            PushHitClip(contentX, contentY, availableWidth, contentH);
-
-            _layouts.Add(new LayoutScope
-            {
-                OriginX = contentX,
-                OriginY = contentY - activeRuntime.ScrollY,
-                CursorX = contentX,
-                CursorY = contentY - activeRuntime.ScrollY,
-                Dir = LayoutDir.Vertical,
-                WidthConstraint = availableWidth,
-                HasWidthConstraint = true,
-                Empty = true
-            });
-
-            try
-            {
-                activeRequest.Content.Invoke(this);
-
-                var inner = _layouts[^1];
-                passContentHeight = inner.Dir == LayoutDir.Horizontal
-                    ? inner.MaxExtent
-                    : inner.CursorY - inner.OriginY;
-            }
-            finally
-            {
-                _layouts.RemoveAt(_layouts.Count - 1);
-                PopHitClip();
-                _painter.PopClip();
-                _idStack.Pop();
-                _windowContextId = previousWindowContextId;
-                _painter = parentPainter;
-            }
-
-            return passPainter;
-        }
-
-        Painter contentPainter = RenderDockContentPass(contentW, out float contentHeight);
+        Painter contentPainter = RenderWindowBody(activeRequest, contentX, contentY, contentW,
+            contentH, activeRuntime.ScrollY, out float contentHeight);
         if (docking.Version != dockingVersion)
         {
             ReleaseDeferredPainter(contentPainter);
             return;
         }
 
-        bool measuredBodyScrollable = MathF.Max(0, contentHeight - contentH) > 0.5f;
-        bool hasInputEdgeThisFrame = _input.PressedKeys?.Count > 0 ||
-                                     _input.TextInput.Length > 0 ||
-                                     _input.WheelDelta.X != 0 ||
-                                     _input.WheelDelta.Y != 0;
-        for (int i = 0; i < _mouseButtonsPressed.Length && !hasInputEdgeThisFrame; i++)
-            hasInputEdgeThisFrame = _mouseButtonsPressed[i] || _mouseButtonsReleased[i];
-
-        if (measuredBodyScrollable != bodyScrollable && !hasInputEdgeThisFrame)
-        {
-            ReleaseDeferredPainter(contentPainter);
-            bodyScrollable = measuredBodyScrollable;
-            scrollbarReserve = bodyScrollable ? Theme.ScrollbarWidth + ScrollbarGap : 0f;
-            contentW = MathF.Max(0, bodyW - bodyPad.Horizontal - scrollbarReserve);
-#if DEBUG
-            _idTrackingDisabledDepth++;
-            try
-            {
-                contentPainter = RenderDockContentPass(contentW, out contentHeight);
-            }
-            finally
-            {
-                _idTrackingDisabledDepth--;
-            }
-#else
-            contentPainter = RenderDockContentPass(contentW, out contentHeight);
-#endif
-            if (docking.Version != dockingVersion)
-            {
-                ReleaseDeferredPainter(contentPainter);
-                return;
-            }
-        }
-
         activeRuntime.ContentHeight = contentHeight;
         float maxScroll = MathF.Max(0, contentHeight - contentH);
         activeRuntime.ScrollY = Math.Clamp(activeRuntime.ScrollY, 0, maxScroll);
-        if (!bodyScrollable || maxScroll <= 0.5f)
+        if (maxScroll <= 0.5f)
             activeRuntime.DraggingScrollThumb = false;
 
         _painter.Append(contentPainter.RenderList);
         ReleaseDeferredPainter(contentPainter);
 
-        if (bodyScrollable && maxScroll > 0.5f)
+        if (maxScroll > 0.5f)
         {
             float currentThumbH = MathF.Max(Theme.ScrollbarMinThumbSize, (contentH * contentH) / MathF.Max(contentHeight, contentH));
             float currentThumbTravel = MathF.Max(0, contentH - currentThumbH);

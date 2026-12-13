@@ -6,6 +6,40 @@ namespace Vellum.Tests;
 
 public sealed class TextLayoutTests
 {
+    [Theory]
+    [InlineData("e\u0301")]
+    [InlineData("👩‍💻")]
+    [InlineData("🇩🇪")]
+    public void CaretAndHitTestingUseTextElementBoundaries(string element)
+    {
+        string text = element + "B";
+        var atlas = UiTestSupport.CreateAtlas(new UiTestRenderer(), text);
+        var scratch = new TextLayoutScratch();
+        var line = TextLayout.MeasureSingleLine(scratch, text, atlas);
+        float boundary = TextLayout.MeasureSingleLine(scratch, element, atlas).Width;
+
+        Assert.Equal(2, line.GraphemeCount);
+        Assert.Equal(element.Length, line.GetCharIndex(1));
+        Assert.Equal(boundary, line.GetCaretX(1));
+        Assert.Equal(1, line.HitTest(boundary));
+    }
+
+    [Theory]
+    [InlineData("abc def")]
+    [InlineData("abc   def")]
+    [InlineData("a b cde")]
+    public void WordWrapDoesNotAddALineWhenOnlyTheSeparatorOverflows(string text)
+    {
+        var atlas = UiTestSupport.CreateAtlas(new UiTestRenderer(), text);
+        var scratch = new TextLayoutScratch();
+        var line = TextLayout.MeasureSingleLine(scratch, text.AsSpan(0, 3), atlas);
+        var layout = TextLayout.Layout(scratch, text, atlas, line.Width,
+            TextWrapMode.WordWrap, TextOverflowMode.Visible, 2, "...");
+
+        Assert.False(layout.Truncated);
+        Assert.Equal(text[^1], layout.Glyphs[^1].Codepoint);
+    }
+
     [Fact]
     public void MeasureSingleLine_Tracks_Caret_Positions_And_HitTesting()
     {

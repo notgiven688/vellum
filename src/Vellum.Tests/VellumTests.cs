@@ -3,6 +3,7 @@ using System.Reflection;
 using Vellum;
 using Vellum.Rendering;
 using Xunit;
+using TestRenderer = Vellum.Tests.UiTestRenderer;
 
 namespace Vellum.Tests;
 
@@ -153,7 +154,7 @@ public sealed class VellumTests
         };
 
         Response unicode = default;
-        ui.Frame(800, 600, Vector2.Zero, false, frame =>
+        ui.Frame(800, 600, Vector2.Zero, default, frame =>
         {
             unicode = frame.Label("Grüße 𝄞");
         });
@@ -161,28 +162,28 @@ public sealed class VellumTests
         Check("embedded default font resolves em dash", UiFonts.DefaultSans.FindGlyphIndex(0x2014) != 0);
 
         int textureCallsAfterAscii = renderer.CreateTextureCalls;
-        ui.Frame(800, 600, Vector2.Zero, false, frame =>
+        ui.Frame(800, 600, Vector2.Zero, default, frame =>
         {
             frame.Label("Привет");
         });
         Check("atlas expands for non-ascii text", renderer.CreateTextureCalls > textureCallsAfterAscii);
 
         Response ellipsis = default;
-        ui.Frame(800, 600, Vector2.Zero, false, frame =>
+        ui.Frame(800, 600, Vector2.Zero, default, frame =>
         {
             ellipsis = frame.Label("Alpha Beta Gamma Delta", maxWidth: 70, overflow: TextOverflowMode.Ellipsis);
         });
         Check("ellipsis label width is constrained", ellipsis.W <= 70.5f && ellipsis.W > 0);
 
         Response clipped = default;
-        ui.Frame(800, 600, Vector2.Zero, false, frame =>
+        ui.Frame(800, 600, Vector2.Zero, default, frame =>
         {
             clipped = frame.Label("Alpha Beta Gamma Delta", maxWidth: 70, overflow: TextOverflowMode.Clip);
         });
         Check("clip label width is constrained", clipped.W <= 70.5f && clipped.W > 0);
 
         Response wrapped = default;
-        ui.Frame(800, 600, Vector2.Zero, false, frame =>
+        ui.Frame(800, 600, Vector2.Zero, default, frame =>
         {
             wrapped = frame.Label("Alpha Beta Gamma Delta", maxWidth: 70, wrap: TextWrapMode.WordWrap);
         });
@@ -190,7 +191,7 @@ public sealed class VellumTests
         Check("wrapped label grows vertically", wrapped.H > ellipsis.H);
 
         Response wrappedEllipsis = default;
-        ui.Frame(800, 600, Vector2.Zero, false, frame =>
+        ui.Frame(800, 600, Vector2.Zero, default, frame =>
         {
             wrappedEllipsis = frame.Label(
                 "Alpha Beta Gamma Delta Epsilon Zeta",
@@ -224,11 +225,11 @@ public sealed class VellumTests
             painter.FillRect(0, 0, 20, 10, Color.Red);
             painter.FillRect(24, 0, 20, 10, Color.Green);
 
-            Check("solid fills batch into one command", painter.RenderList.Commands.Count == 1);
+            Check("solid fills batch into one command", painter.RenderList.Commands.Length == 1);
             Check(
                 "solid fills emit expected quad geometry",
-                painter.RenderList.Vertices.Count == 8 &&
-                painter.RenderList.Indices.Count == 12 &&
+                painter.RenderList.Vertices.Length == 8 &&
+                painter.RenderList.Indices.Length == 12 &&
                 painter.RenderList.Commands[0].TextureId == RenderTextureIds.Solid);
             Check(
                 "solid fills emit front-facing triangles",
@@ -241,7 +242,8 @@ public sealed class VellumTests
             painter.PushClip(10, 8, 20, 20);
             painter.FillRect(8, 8, 10, 10, Color.White);
 
-            var cmd = painter.RenderList.Commands.Single();
+            Assert.Equal(1, painter.RenderList.Commands.Length);
+            var cmd = painter.RenderList.Commands[0];
             Check(
                 "nested clips intersect in draw command metadata",
                 cmd.HasClip && cmd.ClipRect == new ClipRect(10, 8, 10, 12));
@@ -255,7 +257,7 @@ public sealed class VellumTests
             painter.PopClip();
             painter.FillRect(24, 0, 10, 10, Color.White);
 
-            Check("clip changes split batching into separate commands", painter.RenderList.Commands.Count == 3);
+            Check("clip changes split batching into separate commands", painter.RenderList.Commands.Length == 3);
         }
 
         {
@@ -264,9 +266,9 @@ public sealed class VellumTests
 
             Check(
                 "rounded stroke emits ring geometry",
-                painter.RenderList.Commands.Count == 1 &&
-                painter.RenderList.Vertices.Count > 8 &&
-                painter.RenderList.Indices.Count > 24);
+                painter.RenderList.Commands.Length == 1 &&
+                painter.RenderList.Vertices.Length > 8 &&
+                painter.RenderList.Indices.Length > 24);
             Check(
                 "rounded stroke emits front-facing triangles",
                 AllTrianglesFrontFacing(painter.RenderList));
@@ -276,9 +278,8 @@ public sealed class VellumTests
             var painter = new Painter();
             painter.StrokeRect(0, 0, 40, 20, Color.Blue, 3, radius: 2);
 
-            int innerOffset = painter.RenderList.Vertices.Count / 2;
-            int uniqueInnerPoints = painter.RenderList.Vertices
-                .Skip(innerOffset)
+            int innerOffset = painter.RenderList.Vertices.Length / 2;
+            int uniqueInnerPoints = painter.RenderList.Vertices[innerOffset..].ToArray()
                 .Select(vertex => vertex.Pos)
                 .Distinct()
                 .Count();
@@ -296,7 +297,7 @@ public sealed class VellumTests
 
             Check(
                 "textured quads batch by texture and lcd mode",
-                painter.RenderList.Commands.Count == 2 &&
+                painter.RenderList.Commands.Length == 2 &&
                 painter.RenderList.Commands[0].TextureId == 7 &&
                 !painter.RenderList.Commands[0].Lcd &&
                 painter.RenderList.Commands[0].IndexCount == 12 &&
@@ -388,7 +389,7 @@ public sealed class VellumTests
         {
             var renderer = new TestRenderer();
             var ui = new Ui(renderer);
-            ui.Frame(new RenderFrameInfo(320, 180, 640, 360), Vector2.Zero, false, static _ => { });
+            ui.Frame(new RenderFrameInfo(320, 180, 640, 360), Vector2.Zero, default, static _ => { });
 
             Check("render frame info reaches the renderer",
                 renderer.LastFrame.LogicalWidth == 320 &&
@@ -403,7 +404,7 @@ public sealed class VellumTests
 
             ui.AutoTextRasterScale = false;
             ui.TextRasterScale = 1.25f;
-            ui.Frame(new RenderFrameInfo(320, 180, 960, 540), Vector2.Zero, false, static _ => { });
+            ui.Frame(new RenderFrameInfo(320, 180, 960, 540), Vector2.Zero, default, static _ => { });
 
             Check("manual text raster scale can be preserved",
                 MathF.Abs(ui.TextRasterScale - 1.25f) < 0.001f);
@@ -440,7 +441,7 @@ public sealed class VellumTests
 
         void Frame(Vector2 mouse, bool mouseDown, UiInputState input = default)
         {
-            ui.Frame(800, 600, mouse, mouseDown, input, frame =>
+            ui.Frame(800, 600, mouse, MouseInput(mouseDown, input), frame =>
             {
                 field = frame.TextField("name", ref fieldText, 160, placeholder: "Name");
             });
@@ -551,7 +552,7 @@ public sealed class VellumTests
 
         void Frame(Vector2 mouse, bool mouseDown, UiInputState input = default)
         {
-            ui.Frame(800, 600, mouse, mouseDown, input, frame =>
+            ui.Frame(800, 600, mouse, MouseInput(mouseDown, input), frame =>
             {
                 area = frame.TextArea("notes", ref areaText, 220, 120, placeholder: "Notes");
             });
@@ -630,7 +631,7 @@ public sealed class VellumTests
         float rootAvailable = 0;
         Response rootField = default;
 
-        ui.Frame(400, 300, Vector2.Zero, false, frame =>
+        ui.Frame(400, 300, Vector2.Zero, default, frame =>
         {
             rootAvailable = frame.AvailableWidth;
             rootField = frame.TextField("root", ref rootText, frame.AvailableWidth);
@@ -642,7 +643,7 @@ public sealed class VellumTests
         float rowRemaining = 0;
         Response rowField = default;
 
-        ui.Frame(400, 300, Vector2.Zero, false, frame =>
+        ui.Frame(400, 300, Vector2.Zero, default, frame =>
         {
             frame.Row(frame =>
             {
@@ -657,7 +658,7 @@ public sealed class VellumTests
         string centeredText = "";
         Response centeredField = default;
 
-        ui.Frame(400, 300, Vector2.Zero, false, frame =>
+        ui.Frame(400, 300, Vector2.Zero, default, frame =>
         {
             frame.MaxWidth(180, frame =>
             {
@@ -668,7 +669,7 @@ public sealed class VellumTests
         Check("center-aligned max-width group positions content correctly", MathF.Abs(centeredField.X - expectedCenterX) < 0.1f && MathF.Abs(centeredField.W - 180) < 0.1f);
 
         Response rightButton = default;
-        ui.Frame(400, 300, Vector2.Zero, false, frame =>
+        ui.Frame(400, 300, Vector2.Zero, default, frame =>
         {
             frame.FixedWidth(140, frame =>
             {
@@ -680,7 +681,7 @@ public sealed class VellumTests
 
         string clampedText = "";
         Response clampedField = default;
-        ui.Frame(400, 300, Vector2.Zero, false, frame =>
+        ui.Frame(400, 300, Vector2.Zero, default, frame =>
         {
             frame.MaxWidth(600, frame =>
             {
@@ -694,7 +695,7 @@ public sealed class VellumTests
 
         void SplitterFrame(Vector2 mouse, bool mouseDown, UiInputState input = default)
         {
-            ui.Frame(400, 300, mouse, mouseDown, input, frame =>
+            ui.Frame(400, 300, mouse, MouseInput(mouseDown, input), frame =>
             {
                 using (frame.Row())
                 {
@@ -751,7 +752,7 @@ public sealed class VellumTests
         bool hitInside = false;
         bool hitOutside = false;
 
-        ui.Frame(420, 260, new Vector2(60, 48), false, frame =>
+        ui.Frame(420, 260, new Vector2(60, 48), default, frame =>
         {
             frame.Spacing(10);
             canvasResponse = frame.Canvas(180, 80, canvas =>
@@ -806,21 +807,21 @@ public sealed class VellumTests
             Platform = platform
         };
 
-        ui.Frame(800, 600, new Vector2(20, 20), false, frame =>
+        ui.Frame(800, 600, new Vector2(20, 20), default, frame =>
         {
             frame.Button("Hover");
         });
         Check("button hover requests pointing hand cursor", platform.LastCursor == UiCursor.PointingHand);
 
         string text = "";
-        ui.Frame(800, 600, new Vector2(20, 24), false, frame =>
+        ui.Frame(800, 600, new Vector2(20, 24), default, frame =>
         {
             frame.TextField("field", ref text, 160);
         });
         Check("text field hover requests ibeam cursor", platform.LastCursor == UiCursor.IBeam);
 
         float wheelY = 0;
-        ui.Frame(800, 600, Vector2.Zero, false, Input(wheel: new Vector2(0, 2)), frame =>
+        ui.Frame(800, 600, Vector2.Zero, Input(wheel: new Vector2(0, 2)), frame =>
         {
             wheelY = frame.WheelDelta.Y;
             frame.Label("Wheel");
@@ -932,7 +933,7 @@ public sealed class VellumTests
 
         void Frame(UiInputState input = default)
         {
-            ui.Frame(800, 600, Vector2.Zero, false, input, frame =>
+            ui.Frame(800, 600, Vector2.Zero, input, frame =>
             {
                 first = frame.TextField("first", ref firstText, 140);
                 disabled = frame.TextField("disabled", ref disabledText, 140, enabled: false);
@@ -958,7 +959,7 @@ public sealed class VellumTests
         Check("shift+tab moves focus backward", button.Focused && !second.Focused);
 
         Frame(Input(keys: new[] { UiKey.Space }));
-        Check("space activates a focused button", button.Clicked);
+        Check("space activates a focused button", button.Activated);
         Check("disabled text field reports disabled state", disabled.Disabled && !disabled.Hovered && !disabled.Focused);
 
         Console.WriteLine($"Ui focus: {passed} passed, {failed} failed\n");
@@ -990,7 +991,7 @@ public sealed class VellumTests
             string secondText = "Second";
             Response first = default, second = default;
 
-            ui.Frame(800, 600, Vector2.Zero, false, frame =>
+            ui.Frame(800, 600, Vector2.Zero, default, frame =>
             {
                 frame.RequestFocus(UiWidgetKind.TextField, "second");
                 first = frame.TextField("first", ref firstText, 140);
@@ -1001,12 +1002,12 @@ public sealed class VellumTests
 
             ui.ClearFocus();
             Response late = default;
-            ui.Frame(800, 600, Vector2.Zero, false, frame =>
+            ui.Frame(800, 600, Vector2.Zero, default, frame =>
             {
                 frame.RequestFocus(UiWidgetKind.TextField, "late");
                 frame.Label("Waiting");
             });
-            ui.Frame(800, 600, Vector2.Zero, false, frame =>
+            ui.Frame(800, 600, Vector2.Zero, default, frame =>
             {
                 late = frame.TextField("late", ref secondText, 140);
             });
@@ -1030,7 +1031,7 @@ public sealed class VellumTests
 
             void ReadOnlyFrame(Vector2 mouse, bool mouseDown, UiInputState input = default)
             {
-                ui.Frame(800, 600, mouse, mouseDown, input, frame =>
+                ui.Frame(800, 600, mouse, MouseInput(mouseDown, input), frame =>
                 {
                     readOnlyField = frame.TextField("locked", ref lockedText, 180, readOnly: true);
                 });
@@ -1057,13 +1058,13 @@ public sealed class VellumTests
             };
 
             Response button = default;
-            ui.Frame(800, 600, Vector2.Zero, false, Input(keys: new[] { UiKey.Space }), frame =>
+            ui.Frame(800, 600, Vector2.Zero, Input(keys: new[] { UiKey.Space }), frame =>
             {
                 frame.RequestFocus(UiWidgetKind.Button, "Go");
                 button = frame.Button("Go");
             });
 
-            Check("response activated covers keyboard button activation", button.Activated && button.Clicked);
+            Check("response activated covers keyboard button activation", button.Activated && button.Submitted && !button.Clicked);
         }
 
         {
@@ -1076,7 +1077,7 @@ public sealed class VellumTests
             };
 
             Response first = default, second = default;
-            ui.Frame(800, 600, Vector2.Zero, false, Input(keys: new[] { UiKey.Space }), frame =>
+            ui.Frame(800, 600, Vector2.Zero, Input(keys: new[] { UiKey.Space }), frame =>
             {
                 using (frame.Id(1))
                 {
@@ -1103,7 +1104,7 @@ public sealed class VellumTests
             };
 
             Response disabled = default, enabled = default, conditionallyEnabled = default;
-            ui.Frame(800, 600, Vector2.Zero, false, frame =>
+            ui.Frame(800, 600, Vector2.Zero, default, frame =>
             {
                 using (frame.Disabled())
                 {
@@ -1132,7 +1133,7 @@ public sealed class VellumTests
             };
 
             Response primary = default, secondary = default;
-            ui.Frame(800, 600, Vector2.Zero, false, Input(keys: new[] { UiKey.Space }), frame =>
+            ui.Frame(800, 600, Vector2.Zero, Input(keys: new[] { UiKey.Space }), frame =>
             {
                 frame.RequestFocus(UiWidgetKind.Button, "save-secondary");
                 primary = frame.Button("Save", id: "save-primary");
@@ -1153,7 +1154,7 @@ public sealed class VellumTests
 
             string? inheritedId = null;
             Response first = default, second = default;
-            ui.Frame(800, 600, Vector2.Zero, false, Input(keys: new[] { UiKey.Space }), frame =>
+            ui.Frame(800, 600, Vector2.Zero, Input(keys: new[] { UiKey.Space }), frame =>
             {
                 frame.RequestFocus(UiWidgetKind.Button, "Alpha");
                 first = frame.Button("Alpha", id: inheritedId);
@@ -1171,7 +1172,7 @@ public sealed class VellumTests
             bool layoutLeak = false;
             try
             {
-                ui.Frame(800, 600, Vector2.Zero, false, frame => { frame.Row(); });
+                ui.Frame(800, 600, Vector2.Zero, default, frame => { frame.Row(); });
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("scope leak"))
             {
@@ -1182,7 +1183,7 @@ public sealed class VellumTests
             bool idLeak = false;
             try
             {
-                ui.Frame(800, 600, Vector2.Zero, false, frame => { frame.Id("orphan"); });
+                ui.Frame(800, 600, Vector2.Zero, default, frame => { frame.Id("orphan"); });
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("scope leak"))
             {
@@ -1193,7 +1194,7 @@ public sealed class VellumTests
             bool disabledLeak = false;
             try
             {
-                ui.Frame(800, 600, Vector2.Zero, false, frame => { frame.Disabled(); });
+                ui.Frame(800, 600, Vector2.Zero, default, frame => { frame.Disabled(); });
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("scope leak"))
             {
@@ -1214,7 +1215,7 @@ public sealed class VellumTests
 
             string text = "Ada";
             Response button = default, field = default;
-            ui.Frame(800, 600, Vector2.Zero, false, frame =>
+            ui.Frame(800, 600, Vector2.Zero, default, frame =>
             {
                 button = frame.Button("Name");
                 field = frame.TextField("Name", ref text, 180);
@@ -1235,7 +1236,7 @@ public sealed class VellumTests
             ui.OpenPopup("Settings");
             Response button = default;
             bool popupRendered = false;
-            ui.Frame(800, 600, Vector2.Zero, false, frame =>
+            ui.Frame(800, 600, Vector2.Zero, default, frame =>
             {
                 button = frame.Button("Settings");
                 popupRendered = frame.Popup("Settings", button, 160, 120, popup => popup.Label("Popup content"));
@@ -1256,7 +1257,7 @@ public sealed class VellumTests
 
             var ex = Assert.Throws<InvalidOperationException>(() =>
             {
-                ui.Frame(800, 600, Vector2.Zero, false, frame =>
+                ui.Frame(800, 600, Vector2.Zero, default, frame =>
                 {
                     frame.Button("Duplicate");
                     frame.Button("Duplicate");
@@ -1284,7 +1285,7 @@ public sealed class VellumTests
 
             void HeaderFrame(Vector2 mouse, bool mouseDown, UiInputState input = default, bool fixedWidth = true)
             {
-                ui.Frame(800, 600, mouse, mouseDown, input, frame =>
+                ui.Frame(800, 600, mouse, MouseInput(mouseDown, input), frame =>
                 {
                     header = fixedWidth
                         ? frame.CollapsingHeader("Section", ref open, width: 180)
@@ -1340,7 +1341,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, bool mouseDown, UiInputState input = default, bool enabled = true)
             {
-                ui.Frame(320, 180, mouse, mouseDown, input, frame =>
+                ui.Frame(320, 180, mouse, MouseInput(mouseDown, input), frame =>
                 {
                     checkbox = frame.Checkbox("Enable feature", ref isEnabled, width: 180, enabled: enabled);
                 });
@@ -1363,11 +1364,11 @@ public sealed class VellumTests
             bool isChecked = false;
             Response checkbox = default;
 
-            ui.Frame(320, 180, Vector2.Zero, false, Input(keys: new[] { UiKey.Tab }), frame =>
+            ui.Frame(320, 180, Vector2.Zero, Input(keys: new[] { UiKey.Tab }), frame =>
             {
                 checkbox = frame.Checkbox("Keyboard toggle", ref isChecked, width: 180);
             });
-            ui.Frame(320, 180, Vector2.Zero, false, Input(keys: new[] { UiKey.Space }), frame =>
+            ui.Frame(320, 180, Vector2.Zero, Input(keys: new[] { UiKey.Space }), frame =>
             {
                 checkbox = frame.Checkbox("Keyboard toggle", ref isChecked, width: 180);
             });
@@ -1387,11 +1388,11 @@ public sealed class VellumTests
             bool isChecked = false;
             Response checkbox = default;
 
-            ui.Frame(320, 180, new Vector2(20, 24), true, frame =>
+            ui.Frame(320, 180, new Vector2(20, 24), MouseInput(true), frame =>
             {
                 checkbox = frame.Checkbox("Disabled", ref isChecked, width: 180, enabled: false);
             });
-            ui.Frame(320, 180, new Vector2(20, 24), false, frame =>
+            ui.Frame(320, 180, new Vector2(20, 24), default, frame =>
             {
                 checkbox = frame.Checkbox("Disabled", ref isChecked, width: 180, enabled: false);
             });
@@ -1411,7 +1412,7 @@ public sealed class VellumTests
             bool selected = true;
             Response selectable = default;
 
-            ui.Frame(320, 180, Vector2.Zero, false, frame =>
+            ui.Frame(320, 180, Vector2.Zero, default, frame =>
             {
                 selectable = frame.Selectable("System", selected, width: 180);
             });
@@ -1437,7 +1438,7 @@ public sealed class VellumTests
             int textureId = renderer.CreateTexture(new byte[] { 255, 255, 255, 255 }, 1, 1);
             Response image = default;
 
-            ui.Frame(320, 180, Vector2.Zero, false, frame =>
+            ui.Frame(320, 180, Vector2.Zero, default, frame =>
             {
                 image = frame.Image(textureId, 64, 40, tint: ui.Theme.Accent);
             });
@@ -1465,7 +1466,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, bool mouseDown)
             {
-                ui.Frame(320, 180, mouse, mouseDown, frame =>
+                ui.Frame(320, 180, mouse, MouseInput(mouseDown), frame =>
                 {
                     radio = frame.RadioValue("Warm", ref selected, 1, width: 180);
                 });
@@ -1492,11 +1493,11 @@ public sealed class VellumTests
             bool clicked = false;
             Response menu = default;
 
-            ui.Frame(320, 180, new Vector2(20, 24), true, frame =>
+            ui.Frame(320, 180, new Vector2(20, 24), MouseInput(true), frame =>
             {
                 menu = frame.MenuItem("Open recent", selected: false, width: 180);
             });
-            ui.Frame(320, 180, new Vector2(20, 24), false, frame =>
+            ui.Frame(320, 180, new Vector2(20, 24), default, frame =>
             {
                 menu = frame.MenuItem("Open recent", selected: false, width: 180);
                 clicked = menu.Clicked;
@@ -1518,23 +1519,23 @@ public sealed class VellumTests
             Response menu = default;
             Response customLabel = default;
 
-            ui.Frame(320, 180, new Vector2(20, 24), true, frame =>
+            ui.Frame(320, 180, new Vector2(20, 24), MouseInput(true), frame =>
             {
-                menu = frame.MenuItem("Custom row", (item, text) =>
+                menu = frame.MenuItem("custom-menu-item", "Custom row", (item, text) =>
                 {
                     customLabel = item.Label(text);
-                }, id: "custom-menu-item", width: 180);
+                }, width: 180);
             });
-            ui.Frame(320, 180, new Vector2(20, 24), false, frame =>
+            ui.Frame(320, 180, new Vector2(20, 24), default, frame =>
             {
-                menu = frame.MenuItem("Custom row", (item, text) =>
+                menu = frame.MenuItem("custom-menu-item", "Custom row", (item, text) =>
                 {
                     customLabel = item.Label(text);
-                }, id: "custom-menu-item", width: 180);
+                }, width: 180);
                 clicked = menu.Clicked;
             });
 
-            Check("custom menu item uses named id and renders content", clicked && customLabel.W > 0f && menu.W >= 180f);
+            Check("custom menu item uses explicit id and renders content", clicked && customLabel.W > 0f && menu.W >= 180f);
         }
 
         {
@@ -1548,13 +1549,13 @@ public sealed class VellumTests
 
             var ex = Assert.Throws<ArgumentException>(() =>
             {
-                ui.Frame(320, 180, Vector2.Zero, false, frame =>
+                ui.Frame(320, 180, Vector2.Zero, default, frame =>
                 {
-                    frame.MenuItem("Custom row", static (item, text) => item.Label(text));
+                    frame.MenuItem(default(UiId), "Custom row", static (item, text) => item.Label(text));
                 });
             });
 
-            Check("custom menu item requires a named id", ex.ParamName == "id");
+            Check("custom menu item rejects a default id", ex.ParamName == "id");
         }
 
         {
@@ -1569,7 +1570,7 @@ public sealed class VellumTests
             Response longItem = default;
             void Frame(Vector2 mouse)
             {
-                ui.Frame(480, 240, mouse, false, frame =>
+                ui.Frame(480, 240, mouse, default, frame =>
                 {
                     frame.Menu("Select Demo Scene", popup =>
                     {
@@ -1599,7 +1600,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, bool mouseDown, UiInputState input = default)
             {
-                ui.Frame(360, 220, mouse, mouseDown, input, frame =>
+                ui.Frame(360, 220, mouse, MouseInput(mouseDown, input), frame =>
                 {
                     combo = frame.ComboBox("theme", options, ref selected, 180);
                 });
@@ -1631,7 +1632,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, bool mouseDown)
             {
-                ui.Frame(360, 220, mouse, mouseDown, frame =>
+                ui.Frame(360, 220, mouse, MouseInput(mouseDown), frame =>
                 {
                     combo = frame.ComboBox("duplicates", options, ref selected, 180);
                 });
@@ -1660,7 +1661,7 @@ public sealed class VellumTests
 
             void Frame(UiInputState input = default)
             {
-                ui.Frame(360, 220, Vector2.Zero, false, input, frame =>
+                ui.Frame(360, 220, Vector2.Zero, input, frame =>
                 {
                     combo = frame.ComboBox("theme/keyboard", options, ref selected, 180);
                 });
@@ -1692,7 +1693,7 @@ public sealed class VellumTests
 
             void Frame(UiInputState input = default)
             {
-                ui.Frame(360, 220, Vector2.Zero, false, input, frame =>
+                ui.Frame(360, 220, Vector2.Zero, input, frame =>
                 {
                     combo = frame.ComboBox("theme/cancel", options, ref selected, 180);
                 });
@@ -1722,7 +1723,7 @@ public sealed class VellumTests
             Response panel = default;
             Response button = default;
 
-            ui.Frame(320, 180, new Vector2(40, 40), false, frame =>
+            ui.Frame(320, 180, new Vector2(40, 40), default, frame =>
             {
                 panel = frame.Panel(200, 96, content =>
                 {
@@ -1752,7 +1753,7 @@ public sealed class VellumTests
             Response first = default;
             Response second = default;
 
-            ui.Frame(320, 220, Vector2.Zero, false, frame =>
+            ui.Frame(320, 220, Vector2.Zero, default, frame =>
             {
                 panel = frame.Panel(200, content =>
                 {
@@ -1790,7 +1791,7 @@ public sealed class VellumTests
             Response nestedCell = default;
             Response nestedLabel = default;
 
-            ui.Frame(420, 220, Vector2.Zero, false, frame =>
+            ui.Frame(420, 220, Vector2.Zero, default, frame =>
             {
                 table = frame.Table("metrics-table", columns, rows =>
                 {
@@ -1845,7 +1846,7 @@ public sealed class VellumTests
             Response primary = default;
             Response secondary = default;
 
-            ui.Frame(360, 260, Vector2.Zero, false, frame =>
+            ui.Frame(360, 260, Vector2.Zero, default, frame =>
             {
                 primary = frame.Window("Inspector", primaryState, 160, content =>
                 {
@@ -1880,7 +1881,7 @@ public sealed class VellumTests
             var secondState = new WindowState(new Vector2(48, 48));
             var ex = Assert.Throws<InvalidOperationException>(() =>
             {
-                ui.Frame(360, 260, Vector2.Zero, false, frame =>
+                ui.Frame(360, 260, Vector2.Zero, default, frame =>
                 {
                     frame.Window("Duplicate", firstState, 160, content => content.Label("First"));
                     frame.Window("Duplicate", secondState, 160, content => content.Label("Second"));
@@ -1908,7 +1909,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(320, 220, mouse, false, input, frame =>
+                ui.Frame(320, 220, mouse, input, frame =>
                 {
                     underlying = frame.Button("Under", width: 220);
                     window = frame.Window("Inspector", windowState, 180, content =>
@@ -1946,7 +1947,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse)
             {
-                ui.Frame(320, 220, mouse, false, frame =>
+                ui.Frame(320, 220, mouse, default, frame =>
                 {
                     window = frame.Window("Plain", windowState, 180, content =>
                     {
@@ -1978,7 +1979,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse)
             {
-                ui.Frame(320, 260, mouse, false, frame =>
+                ui.Frame(320, 260, mouse, default, frame =>
                 {
                     window = frame.Window("Inspector", windowState, 180, content =>
                     {
@@ -2008,7 +2009,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(320, 220, mouse, false, input, frame =>
+                ui.Frame(320, 220, mouse, input, frame =>
                 {
                     window = frame.Window("Draggable", windowState, 180, content =>
                     {
@@ -2097,7 +2098,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(520, 260, mouse, false, input, frame =>
+                ui.Frame(520, 260, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 220, 150);
                     window = frame.Window("Tool", windowState, 180, content =>
@@ -2145,7 +2146,7 @@ public sealed class VellumTests
             void Frame(Vector2 mouse, UiInputState input = default)
             {
                 bodyLabel = default;
-                ui.Frame(520, 260, mouse, false, input, frame =>
+                ui.Frame(520, 260, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 220, 150);
                     window = frame.Window("Tool", windowState, 180, content =>
@@ -2196,7 +2197,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(520, 260, mouse, false, input, frame =>
+                ui.Frame(520, 260, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 220, 150);
                     window = frame.Window("Metrics", windowState, 180, content =>
@@ -2247,7 +2248,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(420, 220, mouse, false, input, frame =>
+                ui.Frame(420, 220, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 190, 96);
                     window = frame.Window("Inspector", windowState, 180, content =>
@@ -2298,7 +2299,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(560, 300, mouse, false, input, frame =>
+                ui.Frame(560, 300, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 260, 170);
                     window = frame.Window("Tool", windowState, 180, content =>
@@ -2346,7 +2347,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(620, 320, mouse, false, input, frame =>
+                ui.Frame(620, 320, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 260, 170);
                     left = frame.Window("Left", leftState, 180, content =>
@@ -2409,7 +2410,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(620, 320, mouse, false, input, frame =>
+                ui.Frame(620, 320, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 260, 170);
                     if (seedDocking)
@@ -2463,7 +2464,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(560, 280, mouse, false, input, frame =>
+                ui.Frame(560, 280, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 220, 150);
                     window = frame.Window("Tool", windowState, 180, content =>
@@ -2527,7 +2528,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(560, 280, mouse, false, input, frame =>
+                ui.Frame(560, 280, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 220, 150);
                     window = frame.Window("Inspector", windowState, 180, content =>
@@ -2577,7 +2578,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(560, 280, mouse, false, input, frame =>
+                ui.Frame(560, 280, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 220, 150);
                     window = frame.Window("Inspector", windowState, 180, content =>
@@ -2631,7 +2632,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(560, 280, mouse, false, input, frame =>
+                ui.Frame(560, 280, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 220, 150);
                     window = frame.Window("Inspector", windowState, 180, content =>
@@ -2682,7 +2683,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(640, 320, mouse, false, input, frame =>
+                ui.Frame(640, 320, mouse, input, frame =>
                 {
                     dockSpace = frame.DockSpace("main", 240, 160);
                     floating = frame.Window("Floating", floatingState, 180, content =>
@@ -2732,7 +2733,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(320, 220, mouse, false, input, frame =>
+                ui.Frame(320, 220, mouse, input, frame =>
                 {
                     frame.Window("Draggable", windowState, 180, content =>
                     {
@@ -2771,7 +2772,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, bool mouseDown)
             {
-                ui.Frame(360, 260, mouse, mouseDown, frame =>
+                ui.Frame(360, 260, mouse, MouseInput(mouseDown), frame =>
                 {
                     window = frame.Window("Scrollable", windowState, 180, content =>
                     {
@@ -2812,7 +2813,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(360, 260, mouse, false, input, frame =>
+                ui.Frame(360, 260, mouse, input, frame =>
                 {
                     window = frame.Window("Scrollable", windowState, 180, content =>
                     {
@@ -2854,7 +2855,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(360, 260, mouse, false, input, frame =>
+                ui.Frame(360, 260, mouse, input, frame =>
                 {
                     window = frame.Window("Scrollable", windowState, 180, content =>
                     {
@@ -2895,7 +2896,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(320, 220, mouse, false, input, frame =>
+                ui.Frame(320, 220, mouse, input, frame =>
                 {
                     window = frame.Window("Collapsible", windowState, 180, content =>
                     {
@@ -2934,7 +2935,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(320, 220, mouse, false, input, frame =>
+                ui.Frame(320, 220, mouse, input, frame =>
                 {
                     window = frame.Window("Closable", windowState, 180, content =>
                     {
@@ -2971,7 +2972,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(320, 220, mouse, false, input, frame =>
+                ui.Frame(320, 220, mouse, input, frame =>
                 {
                     window = frame.Window("Not Closable", windowState, 180, content =>
                     {
@@ -3009,7 +3010,7 @@ public sealed class VellumTests
             Response histogram = default;
             float[] histogramValues = [0.5f, 1.25f, 0.75f, 1.8f, 0.2f];
 
-            ui.Frame(320, 180, Vector2.Zero, false, frame =>
+            ui.Frame(320, 180, Vector2.Zero, default, frame =>
             {
                 separator = frame.Separator(120, 2);
                 progress = frame.ProgressBar(1.4f, 180, 20, "140%");
@@ -3035,7 +3036,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default, bool requestHexFocus = false)
             {
-                ui.Frame(360, 420, mouse, false, input, frame =>
+                ui.Frame(360, 420, mouse, input, frame =>
                 {
                     if (requestHexFocus)
                     {
@@ -3081,7 +3082,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(500, 520, mouse, false, input, frame =>
+                ui.Frame(500, 520, mouse, input, frame =>
                 {
                     picker = frame.ColorPickerPopup("Accent", ref color, 180f, pickerWidth: 180f, id: "picker");
                 });
@@ -3127,7 +3128,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, UiInputState input = default)
             {
-                ui.Frame(500, 520, mouse, false, input, frame =>
+                ui.Frame(500, 520, mouse, input, frame =>
                 {
                     picker = frame.ColorPickerPopup(
                         "Accent",
@@ -3187,7 +3188,7 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, bool mouseDown, UiInputState input = default, bool enabled = true)
             {
-                ui.Frame(320, 180, mouse, mouseDown, input, frame =>
+                ui.Frame(320, 180, mouse, MouseInput(mouseDown, input), frame =>
                 {
                     slider = frame.Slider("Amount", ref value, 0, 100, 180, step: 10, enabled: enabled, id: "amount");
                 });
@@ -3215,7 +3216,7 @@ public sealed class VellumTests
             ui.Theme.SliderFillText = new Color(14, 20, 28);
 
             float value = 50;
-            ui.Frame(320, 180, Vector2.Zero, false, frame =>
+            ui.Frame(320, 180, Vector2.Zero, default, frame =>
             {
                 frame.Slider("Contrast", ref value, 0, 100, 180, id: "contrast");
             });
@@ -3238,7 +3239,7 @@ public sealed class VellumTests
             Response slider = default;
             Vector2 sliderFocusPoint = Vector2.Zero;
 
-            ui.Frame(320, 180, Vector2.Zero, false, frame =>
+            ui.Frame(320, 180, Vector2.Zero, default, frame =>
             {
                 slider = frame.Slider("Keyboard", ref value, 0, 100, 180, step: 5, id: "keyboard");
             });
@@ -3252,27 +3253,27 @@ public sealed class VellumTests
             float blockCenterX = slider.X + ui.Theme.BorderWidth + normalized * blockTravel + blockWidth * 0.5f;
             sliderFocusPoint = new Vector2(blockCenterX, slider.Y + slider.H * 0.5f);
 
-            ui.Frame(320, 180, sliderFocusPoint, true, frame =>
+            ui.Frame(320, 180, sliderFocusPoint, MouseInput(true), frame =>
             {
                 slider = frame.Slider("Keyboard", ref value, 0, 100, 180, step: 5, id: "keyboard");
             });
-            ui.Frame(320, 180, sliderFocusPoint, false, frame =>
+            ui.Frame(320, 180, sliderFocusPoint, default, frame =>
             {
                 slider = frame.Slider("Keyboard", ref value, 0, 100, 180, step: 5, id: "keyboard");
             });
-            ui.Frame(320, 180, Vector2.Zero, false, Input(keys: new[] { UiKey.Right }), frame =>
+            ui.Frame(320, 180, Vector2.Zero, Input(keys: new[] { UiKey.Right }), frame =>
             {
                 slider = frame.Slider("Keyboard", ref value, 0, 100, 180, step: 5, id: "keyboard");
             });
             Check("focused slider responds to keyboard nudging", MathF.Abs(value - 45) < 0.1f && slider.Changed && slider.Focused);
 
-            ui.Frame(320, 180, Vector2.Zero, false, Input(keys: new[] { UiKey.End }), frame =>
+            ui.Frame(320, 180, Vector2.Zero, Input(keys: new[] { UiKey.End }), frame =>
             {
                 slider = frame.Slider("Keyboard", ref value, 0, 100, 180, step: 5, id: "keyboard");
             });
             Check("end moves the slider to max", MathF.Abs(value - 100) < 0.1f && slider.Changed);
 
-            ui.Frame(320, 180, Vector2.Zero, false, Input(keys: new[] { UiKey.Home }), frame =>
+            ui.Frame(320, 180, Vector2.Zero, Input(keys: new[] { UiKey.Home }), frame =>
             {
                 slider = frame.Slider("Keyboard", ref value, 0, 100, 180, step: 5, id: "keyboard");
             });
@@ -3291,13 +3292,13 @@ public sealed class VellumTests
             int intValue = 3;
             Response slider = default;
 
-            ui.Frame(320, 180, Vector2.Zero, false, Input(keys: new[] { UiKey.Tab }), frame =>
+            ui.Frame(320, 180, Vector2.Zero, Input(keys: new[] { UiKey.Tab }), frame =>
             {
-                slider = frame.SliderInt("Steps", ref intValue, 0, 10, 180, step: 2, id: "steps");
+                slider = frame.Slider("Steps", ref intValue, 0, 10, 180, step: 2, id: "steps");
             });
-            ui.Frame(320, 180, Vector2.Zero, false, Input(keys: new[] { UiKey.Right }), frame =>
+            ui.Frame(320, 180, Vector2.Zero, Input(keys: new[] { UiKey.Right }), frame =>
             {
-                slider = frame.SliderInt("Steps", ref intValue, 0, 10, 180, step: 2, id: "steps");
+                slider = frame.Slider("Steps", ref intValue, 0, 10, 180, step: 2, id: "steps");
             });
 
             Check("slider int rounds to the stepped value", intValue == 6 && slider.Changed);
@@ -3315,11 +3316,11 @@ public sealed class VellumTests
             float value = 20;
             Response slider = default;
 
-            ui.Frame(320, 180, new Vector2(188, 24), true, frame =>
+            ui.Frame(320, 180, new Vector2(188, 24), MouseInput(true), frame =>
             {
                 slider = frame.Slider("Disabled", ref value, 0, 100, 180, step: 10, enabled: false, id: "disabled");
             });
-            ui.Frame(320, 180, new Vector2(188, 24), false, frame =>
+            ui.Frame(320, 180, new Vector2(188, 24), default, frame =>
             {
                 slider = frame.Slider("Disabled", ref value, 0, 100, 180, step: 10, enabled: false, id: "disabled");
             });
@@ -3342,9 +3343,9 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, bool mouseDown)
             {
-                ui.Frame(320, 180, mouse, mouseDown, frame =>
+                ui.Frame(320, 180, mouse, MouseInput(mouseDown), frame =>
                 {
-                    drag = frame.DragFloat("Gain", ref value, speed: 0.1f, min: 0f, max: 5f, width: 180, id: "gain");
+                    drag = frame.Drag("Gain", ref value, speed: 0.1f, min: 0f, max: 5f, width: 180, id: "gain");
                 });
                 changedDuringDrag |= drag.Changed;
             }
@@ -3373,9 +3374,9 @@ public sealed class VellumTests
 
             void Frame(Vector2 mouse, bool mouseDown)
             {
-                ui.Frame(320, 180, mouse, mouseDown, frame =>
+                ui.Frame(320, 180, mouse, MouseInput(mouseDown), frame =>
                 {
-                    drag = frame.DragInt("Count", ref value, speed: 0.25f, min: 0, max: 10, width: 180, id: "count");
+                    drag = frame.Drag("Count", ref value, speed: 0.25f, min: 0, max: 10, width: 180, id: "count");
                 });
                 changedDuringDrag |= drag.Changed;
             }
@@ -3417,7 +3418,7 @@ public sealed class VellumTests
 
         void WheelFrame(Vector2 mouse, UiInputState input = default, bool mouseDown = false)
         {
-            ui.Frame(800, 600, mouse, mouseDown, input, frame =>
+            ui.Frame(800, 600, mouse, MouseInput(mouseDown, input), frame =>
             {
                 wheelArea = frame.ScrollArea("wheel", 180, 90, frame =>
                 {
@@ -3450,7 +3451,7 @@ public sealed class VellumTests
 
         void DragFrame(Vector2 mouse, bool mouseDown)
         {
-            ui.Frame(800, 600, mouse, mouseDown, frame =>
+            ui.Frame(800, 600, mouse, MouseInput(mouseDown), frame =>
             {
                 dragArea = frame.ScrollArea("drag", 180, 90, frame =>
                 {
@@ -3473,7 +3474,7 @@ public sealed class VellumTests
 
         void PanFrame(Vector2 mouse, bool mouseDown)
         {
-            ui.Frame(800, 600, mouse, mouseDown, frame =>
+            ui.Frame(800, 600, mouse, MouseInput(mouseDown), frame =>
             {
                 panArea = frame.ScrollArea("pan", 180, 90, frame =>
                 {
@@ -3496,7 +3497,7 @@ public sealed class VellumTests
 
         void GuardedPanFrame(Vector2 mouse, bool mouseDown)
         {
-            ui.Frame(800, 600, mouse, mouseDown, frame =>
+            ui.Frame(800, 600, mouse, MouseInput(mouseDown), frame =>
             {
                 guardedArea = frame.ScrollArea("guarded-pan", 180, 90, frame =>
                 {
@@ -3517,7 +3518,7 @@ public sealed class VellumTests
 
         void PanBothFrame(Vector2 mouse, bool mouseDown)
         {
-            ui.Frame(800, 600, mouse, mouseDown, frame =>
+            ui.Frame(800, 600, mouse, MouseInput(mouseDown), frame =>
             {
                 panBothArea = frame.ScrollAreaBoth("pan-both", 120, 80, frame =>
                 {
@@ -3580,7 +3581,7 @@ public sealed class VellumTests
             popupMore = default;
             childItem = default;
 
-            ui.Frame(400, 300, mouse, mouseDown, input, frame =>
+            ui.Frame(400, 300, mouse, MouseInput(mouseDown, input), frame =>
             {
                 frame.Row(frame =>
                 {
@@ -3695,7 +3696,7 @@ public sealed class VellumTests
                 Lcd = false
             };
 
-            ui.Frame(300, 200, Vector2.Zero, false, frame =>
+            ui.Frame(300, 200, Vector2.Zero, default, frame =>
             {
                 frame.Label("Dispose atlas");
             });
@@ -3707,7 +3708,7 @@ public sealed class VellumTests
             bool threwDisposed = false;
             try
             {
-                ui.Frame(300, 200, Vector2.Zero, false, frame =>
+                ui.Frame(300, 200, Vector2.Zero, default, frame =>
                 {
                     frame.Label("After dispose");
                 });
@@ -3731,7 +3732,7 @@ public sealed class VellumTests
 
             Assert.Throws<InvalidOperationException>(() =>
             {
-                ui.Frame(300, 200, Vector2.Zero, false, frame =>
+                ui.Frame(300, 200, Vector2.Zero, default, frame =>
                 {
                     frame.Label("Before throw");
                     throw new InvalidOperationException("boom");
@@ -3757,7 +3758,7 @@ public sealed class VellumTests
             void ScrollFrame(Vector2 mouse, UiInputState input = default, bool render = true)
             {
                 first = default;
-                ui.Frame(400, 260, mouse, false, input, frame =>
+                ui.Frame(400, 260, mouse, input, frame =>
                 {
                     if (!render) return;
 
@@ -3804,7 +3805,7 @@ public sealed class VellumTests
         ui.Theme.BorderWidth = 2f;
         ui.Theme.BorderRadius = 7f;
 
-        ui.Frame(360, 220, Vector2.Zero, false, frame =>
+        ui.Frame(360, 220, Vector2.Zero, default, frame =>
         {
             frame.Button("Styled");
         });
@@ -3817,7 +3818,7 @@ public sealed class VellumTests
         ui.Theme.BorderWidth = 4f;
         ui.Theme.BorderRadius = 2f;
         Response smallRadiusButton = default;
-        ui.Frame(360, 220, Vector2.Zero, false, frame =>
+        ui.Frame(360, 220, Vector2.Zero, default, frame =>
         {
             smallRadiusButton = frame.Button("Small radius");
         });
@@ -3831,11 +3832,11 @@ public sealed class VellumTests
         ui.Theme.BorderWidth = 2f;
         ui.Theme.BorderRadius = 7f;
 
-        ui.Frame(360, 220, Vector2.Zero, false, Input(keys: new[] { UiKey.Tab }), frame =>
+        ui.Frame(360, 220, Vector2.Zero, Input(keys: new[] { UiKey.Tab }), frame =>
         {
             frame.Button("Styled");
         });
-        ui.Frame(360, 220, Vector2.Zero, false, frame =>
+        ui.Frame(360, 220, Vector2.Zero, default, frame =>
         {
             frame.Button("Styled");
         });
@@ -3846,7 +3847,7 @@ public sealed class VellumTests
         Check("tab-focused button uses focus border styling", focusedButtonFrame);
 
         string fieldText = "Hello";
-        ui.Frame(360, 220, Vector2.Zero, false, frame =>
+        ui.Frame(360, 220, Vector2.Zero, default, frame =>
         {
             frame.TextField("name", ref fieldText, 180);
         });
@@ -3856,7 +3857,7 @@ public sealed class VellumTests
             HasVertexColor(renderer.LastRenderList, ui.Theme.TextFieldBorder);
         Check("text field uses shared frame styling", textFieldFrame);
 
-        ui.Frame(360, 220, Vector2.Zero, false, frame =>
+        ui.Frame(360, 220, Vector2.Zero, default, frame =>
         {
             frame.ScrollArea("styledScroll", 180, 90, inner =>
             {
@@ -3872,7 +3873,7 @@ public sealed class VellumTests
         int radioValue = 1;
         float sliderValue = 45;
         float[] histogramValues = [0.5f, 1.25f, 0.75f, 1.8f, 0.2f];
-        ui.Frame(360, 260, Vector2.Zero, false, frame =>
+        ui.Frame(360, 260, Vector2.Zero, default, frame =>
         {
             frame.Checkbox("Enabled", ref checkedValue, width: 180);
             frame.RadioValue("Warm", ref radioValue, 1, width: 180);
@@ -3906,7 +3907,7 @@ public sealed class VellumTests
             bool rendered = true;
             try
             {
-                fallbackUi.Frame(320, 180, Vector2.Zero, false, frame =>
+                fallbackUi.Frame(320, 180, Vector2.Zero, default, frame =>
                 {
                     frame.Label("Default embedded font");
                 });
@@ -3921,16 +3922,16 @@ public sealed class VellumTests
                 rendered &&
                 fallbackRenderer.CreateTextureCalls > 0 &&
                 fallbackRenderer.LastRenderList != null &&
-                fallbackRenderer.LastRenderList.Commands.Count > 0);
+                fallbackRenderer.LastRenderList.Commands.Length > 0);
         }
 
         Console.WriteLine($"Ui rendering: {passed} passed, {failed} failed\n");
     }
 
-    static bool HasVertexColor(RenderList? renderList, Color color)
+    static bool HasVertexColor(RenderSnapshot? renderList, Color color)
         => renderList != null && renderList.Vertices.Any(vertex => vertex.Color.Equals(color));
 
-    static bool HasClippedVertexColor(RenderList? renderList, Color color)
+    static bool HasClippedVertexColor(RenderSnapshot? renderList, Color color)
     {
         if (renderList == null)
             return false;
@@ -3954,7 +3955,7 @@ public sealed class VellumTests
 
     static bool AllTrianglesFrontFacing(RenderList renderList)
     {
-        for (int i = 0; i < renderList.Indices.Count; i += 3)
+        for (int i = 0; i < renderList.Indices.Length; i += 3)
         {
             var a = renderList.Vertices[(int)renderList.Indices[i]].Pos;
             var b = renderList.Vertices[(int)renderList.Indices[i + 1]].Pos;
@@ -3968,6 +3969,10 @@ public sealed class VellumTests
 
     static float SignedTriangleArea(Vector2 a, Vector2 b, Vector2 c)
         => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+
+    static UiInputState MouseInput(bool leftDown, UiInputState input = default)
+        => !leftDown ? input : new UiInputState(input.TextInput, input.PressedKeys, input.WheelDelta,
+            input.Shift, input.Ctrl, input.Alt, input.Meta, new HashSet<UiMouseButton> { UiMouseButton.Left }, input.TimeSeconds);
 
     static UiInputState Input(
         string text = "",
@@ -4046,42 +4051,6 @@ public sealed class VellumTests
 
         WritePgm(Path.Combine(outputDir, $"{(int)size}px_line.pgm"), canvas, canvasW, canvasH);
         Console.WriteLine($"  line render: {canvasW}x{canvasH}");
-    }
-
-    internal sealed class TestRenderer : IRenderer
-    {
-        public int CreateTextureCalls { get; private set; }
-        public int DestroyTextureCalls { get; private set; }
-        public int EndFrameCalls { get; private set; }
-        public RenderList? LastRenderList { get; private set; }
-        public RenderFrameInfo LastFrame { get; private set; }
-        private int _nextTextureId = 1;
-
-        public void BeginFrame(RenderFrameInfo frame)
-        {
-            LastFrame = frame;
-            LastRenderList = null;
-        }
-
-        public void Render(RenderList renderList) => LastRenderList = CloneRenderList(renderList);
-        public void EndFrame() => EndFrameCalls++;
-
-        public int CreateTexture(byte[] rgba, int width, int height)
-        {
-            CreateTextureCalls++;
-            return _nextTextureId++;
-        }
-
-        public void DestroyTexture(int textureId) => DestroyTextureCalls++;
-
-        private static RenderList CloneRenderList(RenderList source)
-        {
-            var clone = new RenderList();
-            clone.Vertices.AddRange(source.Vertices);
-            clone.Indices.AddRange(source.Indices);
-            clone.Commands.AddRange(source.Commands);
-            return clone;
-        }
     }
 
     internal sealed class TestUiPlatform : IUiPlatform

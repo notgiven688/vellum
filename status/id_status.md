@@ -1,6 +1,6 @@
 # Vellum ID API
 
-Label-derived IDs by default, scoped IDs for repeated data, explicit widget IDs only as a named escape hatch. Simple UI stays concise; dynamic UI still has a robust identity model.
+Captioned widgets use their labels by default. Editors without captions require an explicit ID. Use scoped IDs for repeated data. See the [API style guide](../docs/docs/guides/api-style.md) for examples.
 
 ## Core Model
 
@@ -60,7 +60,8 @@ The shape is a named `id:` parameter, not a positional overload:
 ui.Button("Save", id: "save-primary");
 ui.Button("Save", id: "save-secondary");
 
-ui.TextField("Display name", ref name, id: "profile-name");
+ui.Label("Display name");
+ui.TextField("profile-name", ref name);
 ui.Button("Delete", id: item.Id);   // id: accepts UiId — implicitly converts from int/long/Guid/string
 ```
 
@@ -81,7 +82,7 @@ Application authors only need to learn one word: ID.
 
 ## Typed ID Inputs
 
-IDs are not forced through strings. ID scopes accept typed overloads:
+IDs are not forced through strings. All three scope forms take a `UiId` and use the same conversions.
 
 ```csharp
 ui.Id("toolbar", ui => { });
@@ -91,7 +92,7 @@ ui.Id(item.Guid, ui => { });
 
 Public inputs:
 
-- `ReadOnlySpan<char>` or `string` for textual IDs;
+- `string` or `UiId.FromString(span)` for textual IDs;
 - `int`;
 - `long`;
 - `ulong`;
@@ -99,11 +100,13 @@ Public inputs:
 
 Per-widget `id:` parameters accept the same set through the public `UiId` value type, which has implicit conversions from `string`, `int`, `long`, `ulong`, and `Guid`. `Button("Save", id: 42)` and `Button("Save", id: item.Guid)` work without ceremony.
 
+Hashing includes the input type. For example, numeric key `65` and caption `"A"` have distinct identities. Keep the key type consistent when requesting focus.
+
 There is no generic `object id` overload: it would box value types, allocate through `ToString()`, and hide unstable identity choices.
 
 ## Scope Safety
 
-Callback scopes are the public ID API:
+Use a `using` handle or callback to close the scope.
 
 ```csharp
 ui.Id(item.Id, itemUi =>
@@ -139,6 +142,6 @@ Public focus APIs:
 ## Practical Rule
 
 - Inert rendering/layout calls do not need IDs: `Label`, `Spacing`, `Separator`.
-- Normal interactive widgets derive IDs from labels.
+- Captioned widgets derive IDs from labels. Text editors, combo boxes, custom menu items, and splitters take a required first ID.
 - Repeated data gets an ID scope.
 - Same-label or dynamic-label widgets get an explicit named `id:`.

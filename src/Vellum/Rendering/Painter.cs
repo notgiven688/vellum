@@ -5,8 +5,7 @@ using Vellum;
 namespace Vellum.Rendering;
 
 /// <summary>
-/// Geometry builder for the future imgui/egui-style render path.
-/// It tessellates high-level shapes into a shared vertex/index list plus
+/// Tessellates high-level shapes into a shared vertex/index list plus
 /// draw commands grouped by texture and clip rect.
 /// </summary>
 internal sealed class Painter
@@ -42,32 +41,32 @@ internal sealed class Painter
 
     public void Append(RenderList other)
     {
-        if (other.Vertices.Count == 0 || other.Indices.Count == 0 || other.Commands.Count == 0)
+        var vertices = other.Vertices;
+        var indices = other.Indices;
+        var commands = other.Commands;
+        if (vertices.IsEmpty || indices.IsEmpty || commands.IsEmpty)
             return;
 
-        uint vertexBase = (uint)_renderList.Vertices.Count;
-        int indexBase = _renderList.Indices.Count;
-
-        _renderList.Vertices.EnsureCapacity(_renderList.Vertices.Count + other.Vertices.Count);
-        _renderList.Indices.EnsureCapacity(_renderList.Indices.Count + other.Indices.Count);
-        _renderList.Commands.EnsureCapacity(_renderList.Commands.Count + other.Commands.Count);
-
-        _renderList.Vertices.AddRange(other.Vertices);
-        _renderList.Indices.AddRange(other.Indices);
+        uint vertexBase = (uint)_renderList.VertexBuffer.Count;
+        int indexBase = _renderList.IndexBuffer.Count;
+        _renderList.VertexBuffer.AddRange(vertices);
+        _renderList.IndexBuffer.AddRange(indices);
         if (vertexBase != 0)
         {
-            var indices = CollectionsMarshal.AsSpan(_renderList.Indices).Slice(indexBase, other.Indices.Count);
-            for (int i = 0; i < indices.Length; i++)
-                indices[i] += vertexBase;
+            var appended = CollectionsMarshal.AsSpan(_renderList.IndexBuffer)[indexBase..];
+            for (int i = 0; i < appended.Length; i++)
+                appended[i] += vertexBase;
         }
 
-        for (int i = 0; i < other.Commands.Count; i++)
+        _renderList.CommandBuffer.EnsureCapacity(_renderList.CommandBuffer.Count + commands.Length);
+        int pending = 0;
+        for (int i = 0; i < commands.Length; i++)
         {
-            var command = other.Commands[i] with
-            {
-                IndexOffset = other.Commands[i].IndexOffset + indexBase
-            };
-            AppendExistingCommand(command);
+            var command = commands[i];
+            GlyphAtlas? atlas = null;
+            if (pending < other.PendingGlyphs.Count && other.PendingGlyphs[pending].CommandIndex == i)
+                atlas = other.PendingGlyphs[pending++].Atlas;
+            AppendExistingCommand(command with { IndexOffset = command.IndexOffset + indexBase }, atlas);
         }
     }
 
@@ -240,9 +239,8 @@ internal sealed class Painter
         ReadOnlySpan<TextGlyphPlacement> glyphs,
         float x,
         float y,
-        int textureId,
+        GlyphAtlas atlas,
         Color tint,
-        bool lcd,
         float snapScale)
     {
         if (glyphs.Length == 0 || tint.A == 0)
@@ -254,8 +252,13 @@ internal sealed class Painter
             return;
 
         snapScale = MathF.Max(1f, snapScale);
-        int indexOffset = _renderList.Indices.Count;
+        int indexOffset = _renderList.IndexBuffer.Count;
         int indexCount = 0;
+        // A dirty atlas can grow again before submission. Leave those UVs in
+        // texels until the final texture dimensions are known.
+        bool pending = atlas.NeedsUpload;
+        float u = pending ? 1f : 1f / atlas.AtlasWidth;
+        float v = pending ? 1f : 1f / atlas.AtlasHeight;
 
         for (int i = 0; i < glyphs.Length; i++)
         {
@@ -274,16 +277,34 @@ internal sealed class Painter
                 glyphY,
                 glyph.Width,
                 glyph.Height,
-                glyph.U0,
-                glyph.V0,
-                glyph.U1,
-                glyph.V1,
+                glyph.Left * u,
+                glyph.Top * v,
+                glyph.Right * u,
+                glyph.Bottom * v,
                 tint);
             indexCount += 6;
         }
 
         if (indexCount > 0)
-            AppendExistingCommand(new DrawCommand(textureId, indexOffset, indexCount, clip, hasClip, lcd));
+            AppendExistingCommand(new DrawCommand(pending ? -1 : atlas.TextureId, indexOffset,
+                indexCount, clip, hasClip, atlas.IsLcd), pending ? atlas : null);
+    }
+
+    public void ResolveGlyphTextures()
+    {
+        if (_renderList.PendingGlyphs.Count == 0) return;
+        var vertices = CollectionsMarshal.AsSpan(_renderList.VertexBuffer);
+        foreach (var (index, atlas) in _renderList.PendingGlyphs)
+        {
+            var command = _renderList.CommandBuffer[index];
+            _renderList.CommandBuffer[index] = command with { TextureId = atlas.TextureId };
+            var scale = new Vector2(1f / atlas.AtlasWidth, 1f / atlas.AtlasHeight);
+            // Each glyph contributes four contiguous vertices and six indices.
+            int first = (int)_renderList.IndexBuffer[command.IndexOffset];
+            foreach (ref var vertex in vertices.Slice(first, command.IndexCount / 6 * 4))
+                vertex = vertex with { Uv = vertex.Uv * scale };
+        }
+        _renderList.PendingGlyphs.Clear();
     }
 
     public void FillTriangle(Vector2 a, Vector2 b, Vector2 c, Color color, int textureId = SolidTextureId, bool lcd = false)
@@ -311,16 +332,16 @@ internal sealed class Painter
         Vector2? uvBottomRight = null,
         Vector2? uvBottomLeft = null)
     {
-        int indexOffset = _renderList.Indices.Count;
-        uint vertexBase = (uint)_renderList.Vertices.Count;
+        int indexOffset = _renderList.IndexBuffer.Count;
+        uint vertexBase = (uint)_renderList.VertexBuffer.Count;
 
-        var vertices = AddUninitialized(_renderList.Vertices, 4);
+        var vertices = AddUninitialized(_renderList.VertexBuffer, 4);
         vertices[0] = new DrawVertex(topLeft, uvTopLeft ?? Vector2.Zero, color);
         vertices[1] = new DrawVertex(topRight, uvTopRight ?? Vector2.Zero, color);
         vertices[2] = new DrawVertex(bottomRight, uvBottomRight ?? Vector2.Zero, color);
         vertices[3] = new DrawVertex(bottomLeft, uvBottomLeft ?? Vector2.Zero, color);
 
-        var indices = AddUninitialized(_renderList.Indices, 6);
+        var indices = AddUninitialized(_renderList.IndexBuffer, 6);
         indices[0] = vertexBase;
         indices[1] = vertexBase + 3;
         indices[2] = vertexBase + 2;
@@ -342,15 +363,15 @@ internal sealed class Painter
         float v1,
         Color tint)
     {
-        uint vertexBase = (uint)_renderList.Vertices.Count;
+        uint vertexBase = (uint)_renderList.VertexBuffer.Count;
 
-        var vertices = AddUninitialized(_renderList.Vertices, 4);
+        var vertices = AddUninitialized(_renderList.VertexBuffer, 4);
         vertices[0] = new DrawVertex(new Vector2(x, y), new Vector2(u0, v0), tint);
         vertices[1] = new DrawVertex(new Vector2(x + width, y), new Vector2(u1, v0), tint);
         vertices[2] = new DrawVertex(new Vector2(x + width, y + height), new Vector2(u1, v1), tint);
         vertices[3] = new DrawVertex(new Vector2(x, y + height), new Vector2(u0, v1), tint);
 
-        var indices = AddUninitialized(_renderList.Indices, 6);
+        var indices = AddUninitialized(_renderList.IndexBuffer, 6);
         indices[0] = vertexBase;
         indices[1] = vertexBase + 3;
         indices[2] = vertexBase + 2;
@@ -375,16 +396,16 @@ internal sealed class Painter
         Vector2? uvBottomRight = null,
         Vector2? uvBottomLeft = null)
     {
-        int indexOffset = _renderList.Indices.Count;
-        uint vertexBase = (uint)_renderList.Vertices.Count;
+        int indexOffset = _renderList.IndexBuffer.Count;
+        uint vertexBase = (uint)_renderList.VertexBuffer.Count;
 
-        var vertices = AddUninitialized(_renderList.Vertices, 4);
+        var vertices = AddUninitialized(_renderList.VertexBuffer, 4);
         vertices[0] = new DrawVertex(topLeft, uvTopLeft ?? Vector2.Zero, topLeftColor);
         vertices[1] = new DrawVertex(topRight, uvTopRight ?? Vector2.Zero, topRightColor);
         vertices[2] = new DrawVertex(bottomRight, uvBottomRight ?? Vector2.Zero, bottomRightColor);
         vertices[3] = new DrawVertex(bottomLeft, uvBottomLeft ?? Vector2.Zero, bottomLeftColor);
 
-        var indices = AddUninitialized(_renderList.Indices, 6);
+        var indices = AddUninitialized(_renderList.IndexBuffer, 6);
         indices[0] = vertexBase;
         indices[1] = vertexBase + 3;
         indices[2] = vertexBase + 2;
@@ -400,19 +421,19 @@ internal sealed class Painter
         if (points.Count < 3 || color.A == 0)
             return;
 
-        int indexOffset = _renderList.Indices.Count;
-        uint vertexBase = (uint)_renderList.Vertices.Count;
+        int indexOffset = _renderList.IndexBuffer.Count;
+        uint vertexBase = (uint)_renderList.VertexBuffer.Count;
         Vector2 center = Vector2.Zero;
         for (int i = 0; i < points.Count; i++)
             center += points[i];
         center /= points.Count;
 
-        var vertices = AddUninitialized(_renderList.Vertices, points.Count + 1);
+        var vertices = AddUninitialized(_renderList.VertexBuffer, points.Count + 1);
         vertices[0] = new DrawVertex(center, Vector2.Zero, color);
         for (int i = 0; i < points.Count; i++)
             vertices[i + 1] = new DrawVertex(points[i], Vector2.Zero, color);
 
-        var indices = AddUninitialized(_renderList.Indices, points.Count * 3);
+        var indices = AddUninitialized(_renderList.IndexBuffer, points.Count * 3);
         int index = 0;
         for (int i = 0; i < points.Count; i++)
         {
@@ -431,16 +452,16 @@ internal sealed class Painter
         if (outer.Count < 3 || inner.Count != outer.Count || color.A == 0)
             return;
 
-        int indexOffset = _renderList.Indices.Count;
-        uint vertexBase = (uint)_renderList.Vertices.Count;
+        int indexOffset = _renderList.IndexBuffer.Count;
+        uint vertexBase = (uint)_renderList.VertexBuffer.Count;
 
-        var vertices = AddUninitialized(_renderList.Vertices, outer.Count * 2);
+        var vertices = AddUninitialized(_renderList.VertexBuffer, outer.Count * 2);
         for (int i = 0; i < outer.Count; i++)
             vertices[i] = new DrawVertex(outer[i], Vector2.Zero, color);
         for (int i = 0; i < inner.Count; i++)
             vertices[outer.Count + i] = new DrawVertex(inner[i], Vector2.Zero, color);
 
-        var indices = AddUninitialized(_renderList.Indices, outer.Count * 6);
+        var indices = AddUninitialized(_renderList.IndexBuffer, outer.Count * 6);
         int index = 0;
         for (int i = 0; i < outer.Count; i++)
         {
@@ -467,23 +488,32 @@ internal sealed class Painter
         AppendExistingCommand(new DrawCommand(textureId, indexOffset, indexCount, clip, hasClip, lcd));
     }
 
-    private void AppendExistingCommand(DrawCommand command)
+    private void AppendExistingCommand(DrawCommand command, GlyphAtlas? pendingAtlas = null)
     {
-        if (_renderList.Commands.Count > 0)
+        var pending = _renderList.PendingGlyphs;
+        if (_renderList.CommandBuffer.Count > 0)
         {
-            var last = _renderList.Commands[^1];
-            if (last.TextureId == command.TextureId &&
+            var last = _renderList.CommandBuffer[^1];
+            // Pending batches all carry -1 until upload. Only merge runs that
+            // will sample the same atlas when their texture IDs are resolved.
+            bool sameTexture = pendingAtlas == null
+                ? command.TextureId >= 0 && last.TextureId == command.TextureId
+                : pending.Count > 0 && pending[^1].CommandIndex == _renderList.CommandBuffer.Count - 1 &&
+                  pending[^1].Atlas == pendingAtlas;
+            if (sameTexture &&
                 last.Lcd == command.Lcd &&
                 last.HasClip == command.HasClip &&
                 (!command.HasClip || last.ClipRect.Equals(command.ClipRect)) &&
                 last.IndexOffset + last.IndexCount == command.IndexOffset)
             {
-                _renderList.Commands[^1] = last with { IndexCount = last.IndexCount + command.IndexCount };
+                _renderList.CommandBuffer[^1] = last with { IndexCount = last.IndexCount + command.IndexCount };
                 return;
             }
         }
 
-        _renderList.Commands.Add(command);
+        if (pendingAtlas != null)
+            pending.Add((_renderList.CommandBuffer.Count, pendingAtlas));
+        _renderList.CommandBuffer.Add(command);
     }
 
     private static void BuildRoundedRectPoints(List<Vector2> dst, float x, float y, float width, float height, float radius, int? forcedSegments = null)

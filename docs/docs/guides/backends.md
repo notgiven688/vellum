@@ -1,14 +1,10 @@
 # Backend Guide
 
-Vellum is backend-neutral. The core library builds a `RenderList`; a backend implements `IRenderer` and turns that list into draw calls for OpenGL, Direct3D, Vulkan, Metal, Raylib, a browser canvas, or another host.
+Vellum produces indexed triangles and a sequence of draw commands. A host implements `Vellum.Rendering.IRenderer` to upload textures and draw those triangles.
 
-The reference backend is the OpenTK demo. It is intentionally the cleanest implementation to study because it shows the whole contract directly: shader setup, vertex/index uploads, texture handles, scissor clipping, alpha blending, and LCD text blending.
+Use `src/Vellum.Demo/OpenTkRenderer.cs` as the OpenGL reference. The Raylib desktop and browser demos share `other/Vellum.Web/RaylibRenderer.cs`. For a CPU implementation, see `other/Vellum.SoftwareRendering/SoftwareRenderer.cs`.
 
-The Raylib demo is kept for browser-oriented demo work. It is useful as a compact backend, but OpenTK should be treated as the reference backend.
-
-## Renderer Contract
-
-Implement `Vellum.Rendering.IRenderer`:
+## Renderer contract
 
 ```csharp
 public interface IRenderer
@@ -17,7 +13,7 @@ public interface IRenderer
     void Render(RenderList renderList);
     void EndFrame();
 
-    int CreateTexture(byte[] rgba, int width, int height);
+    int CreateTexture(ReadOnlySpan<byte> rgba, int width, int height);
     void DestroyTexture(int textureId);
 }
 ```
@@ -36,17 +32,27 @@ For non-HiDPI rendering these values are usually identical and the scale is `1`.
 
 `EndFrame` is the place for backend-specific presentation cleanup. It can be empty if the windowing layer owns buffer swapping.
 
-`CreateTexture` receives RGBA8 pixels and returns an opaque integer handle. Vellum stores only this integer. `DestroyTexture` must release the backend texture for that handle.
+`CreateTexture` receives tightly packed RGBA8 rows from top to bottom. Width and height are positive, and `rgba.Length` is exactly `width * height * 4`. Upload or copy the pixels before returning a positive texture ID. A caller can reuse the memory as soon as the method returns.
 
-## Render List Data
+## Draw data and ownership
 
-`RenderList.Vertices` contains `DrawVertex` values:
+Vellum owns the `RenderList` and reuses its storage. Each span covers the active elements of this frame and is valid during `Render`. Use `Length`, `IsEmpty`, indexing, and `foreach`. To keep frame data for later, copy the required spans into your own storage before returning.
 
-- `Pos`: top-left coordinates in Vellum logical pixels.
-- `Uv`: normalized texture coordinates.
-- `Color`: straight RGBA tint.
+```csharp
+ReadOnlySpan<DrawVertex> vertices = renderList.Vertices;
+ReadOnlySpan<uint> indices = renderList.Indices;
+ReadOnlySpan<DrawCommand> commands = renderList.Commands;
+```
 
-`RenderList.Indices` contains triangle indices into `Vertices`.
+`DrawVertex` has a fixed stride of 20 bytes. A backend with a matching vertex layout can upload `vertices` directly. Use `System.Runtime.InteropServices.MemoryMarshal.AsBytes(vertices)` if the graphics API accepts bytes.
+
+| Attribute | Byte offset | GPU input | Meaning |
+| --- | ---: | --- | --- |
+| `Pos` | 0 | Two 32-bit floats | Logical pixels, origin at the top left |
+| `Uv` | 8 | Two 32-bit floats | Normalized texture coordinates |
+| `Color` | 16 | Four normalized unsigned bytes | Straight RGBA tint |
+
+Triangle indices are 32-bit unsigned integers. Use `command.IndexOffset * sizeof(uint)` for APIs that take a byte offset into the index buffer.
 
 `RenderList.Commands` contains draw ranges:
 
@@ -68,25 +74,25 @@ Do not return `0` from `CreateTexture`; reserve it for solid geometry.
 
 ## Clipping
 
-Vellum clip rectangles are top-left based and expressed in logical pixels:
+Use `RenderFrameInfo.GetFramebufferClip` to convert a logical clip into a top-left rectangle in physical pixels. It rounds the minimum edges down and the maximum edges up, then clamps them to the target. For example, at 125% scale a logical range from 1 to 5 spans framebuffer pixels 1 through 6. Rounding just the width would miss one pixel.
 
-```text
-x = clip.X
-y = clip.Y
-width = clip.Width
-height = clip.Height
-```
-
-APIs with bottom-left scissor coordinates, such as OpenGL, must flip Y:
+For OpenGL and other APIs with bottom-left scissor coordinates, flip the Y coordinate after conversion.
 
 ```csharp
-int x = (int)MathF.Floor(clip.X * frame.ScaleX);
-int y = frame.FramebufferHeight - (int)MathF.Ceiling((clip.Y + clip.Height) * frame.ScaleY);
-int width = (int)MathF.Ceiling(clip.Width * frame.ScaleX);
-int height = (int)MathF.Ceiling(clip.Height * frame.ScaleY);
+if (command.HasClip)
+{
+    var clip = frame.GetFramebufferClip(command.ClipRect);
+    int bottom = frame.FramebufferHeight - clip.Y - clip.Height;
+    GL.Enable(EnableCap.ScissorTest);
+    GL.Scissor(clip.X, bottom, clip.Width, clip.Height);
+}
+else
+{
+    GL.Disable(EnableCap.ScissorTest);
+}
 ```
 
-Disable scissor when `HasClip` is false.
+A zero-area clip draws nothing. Keep the scissor enabled for that rectangle or skip the command.
 
 ## DPI And Text Scale
 
@@ -106,38 +112,39 @@ By default `Ui.AutoTextRasterScale` updates `Ui.TextRasterScale` from the larges
 
 ## Blending
 
-Normal commands use standard source-over alpha blending:
+For normal draws, multiply the texture sample by the straight vertex tint and use source-over blending. The RGB factors are `SrcAlpha` and `OneMinusSrcAlpha`.
+
+For `command.Lcd`, the atlas stores red, green, and blue coverage separately. Multiply each channel by the tint alpha once. With all inputs normalized to 0–1, the target RGB is
 
 ```text
-src = SrcAlpha
-dst = OneMinusSrcAlpha
+coverage = texture.rgb * tint.a
+result   = destination.rgb * (1 - coverage) + tint.rgb * coverage
 ```
 
-LCD text commands need a two-pass blend if the backend wants subpixel text:
+The OpenTK and Raylib demos use two passes.
 
-1. Mask pass: use the glyph texture as a per-channel mask against the destination.
-2. Tint pass: add the tinted glyph color.
+| Pass | Output RGB | Source factor | Destination factor |
+| --- | --- | --- | --- |
+| Mask | `coverage` | `Zero` | `OneMinusSrcColor` |
+| Tint | `tint.rgb * coverage` | `One` | `One` |
 
-The OpenTK backend's `DrawLcdCommand` is the reference implementation. A simpler backend can set `Ui.Lcd = false` or `Theme.UseLcdText = false` and render grayscale text with the normal alpha path.
+Apply tint alpha in both passes. Omitting it from the additive pass makes translucent text too bright. Restore normal alpha blending before the next ordinary draw. To use grayscale text throughout, set `ui.Lcd = false` or `ui.Theme.UseLcdText = false`.
+
+A software rasterizer should assign each shared triangle edge to one triangle. Otherwise the two halves of a translucent quad can blend twice along their common diagonal.
 
 ## Texture Lifetime
 
-Glyph atlases are created lazily and may be rebuilt as new glyphs are requested. When an atlas is replaced or a `Ui` is disposed, Vellum calls `DestroyTexture`.
+Vellum rasterizes new glyphs as widgets request them. Just before `Render`, it calls `CreateTexture` at most once per changed atlas with the complete RGBA8 image. Existing glyphs keep their positions in texels when the image grows. Vellum converts these positions to normalized UVs before handing off the draw data.
 
-A backend should:
+Earlier commands in the same frame can reference the previous texture. Bind the texture specified by each draw command.
 
-- return stable non-zero handles from `CreateTexture`;
-- keep a map from Vellum texture id to backend texture object;
-- tolerate `DestroyTexture` for unknown or already-destroyed ids as a no-op;
-- set unpack alignment to 1 for tightly packed RGBA8 pixels when the graphics API requires it.
+Vellum calls `DestroyTexture` for superseded textures after the renderer's `EndFrame` and releases the remaining textures when you dispose the `Ui`. Keep the renderer alive until then. Backends that queue work asynchronously should defer freeing GPU resources until the queued draws finish.
 
-## Performance Notes
+Keep a mapping from texture IDs to backend resources. Use unpack alignment 1 where required by the graphics API. Dispose `Ui` before releasing the renderer or graphics context.
 
-Avoid per-frame allocations in the renderer. The OpenTK backend keeps reusable vertex and index upload arrays that grow only when needed.
+## Performance
 
-The render list lists are owned by Vellum. Treat them as read-only during `Render`.
-
-Upload and draw only the active counts from the current render list. Cached upload buffers can be larger than the current frame.
+The OpenTK backend passes the vertex and index spans directly to `GL.BufferData`. This avoids allocating, repacking vertices, or copying indices into intermediate managed arrays. A software backend that samples a texture across frames must retain its own copy of the pixels.
 
 ## Minimal Backend Checklist
 

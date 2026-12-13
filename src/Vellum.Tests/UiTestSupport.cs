@@ -47,10 +47,10 @@ internal static class UiTestSupport
         return new Vector2(x, y);
     }
 
-    public static bool HasVertexColor(RenderList? renderList, Color color)
+    public static bool HasVertexColor(RenderSnapshot? renderList, Color color)
         => renderList != null && renderList.Vertices.Any(vertex => vertex.Color.Equals(color));
 
-    public static DrawVertex[] VerticesWithColor(RenderList? renderList, Color color)
+    public static DrawVertex[] VerticesWithColor(RenderSnapshot? renderList, Color color)
         => renderList == null
             ? []
             : renderList.Vertices.Where(vertex => vertex.Color.Equals(color)).ToArray();
@@ -82,16 +82,26 @@ internal static class UiTestSupport
         bool lcd = false)
     {
         var atlas = new GlyphAtlas(UiFonts.DefaultSans, pixelHeight, rasterScale, lcd);
-        atlas.Build(renderer, codepoints);
+        atlas.EnsureGlyphs(codepoints);
+        atlas.Upload(renderer);
         return atlas;
     }
 }
 
+// RenderList belongs to Vellum, so assertions after Render need a snapshot.
+internal sealed class RenderSnapshot(RenderList source)
+{
+    public DrawVertex[] Vertices { get; } = source.Vertices.ToArray();
+    public uint[] Indices { get; } = source.Indices.ToArray();
+    public DrawCommand[] Commands { get; } = source.Commands.ToArray();
+}
+
 internal sealed class UiTestRenderer : IRenderer
 {
+    public int EndFrameCalls { get; private set; }
     public int CreateTextureCalls { get; private set; }
     public int DestroyTextureCalls { get; private set; }
-    public RenderList? LastRenderList { get; private set; }
+    public RenderSnapshot? LastRenderList { get; private set; }
     public RenderFrameInfo LastFrame { get; private set; }
 
     private int _nextTextureId = 1;
@@ -102,28 +112,17 @@ internal sealed class UiTestRenderer : IRenderer
         LastRenderList = null;
     }
 
-    public void Render(RenderList renderList) => LastRenderList = CloneRenderList(renderList);
+    public void Render(RenderList renderList) => LastRenderList = new RenderSnapshot(renderList);
 
-    public void EndFrame()
-    {
-    }
+    public void EndFrame() => EndFrameCalls++;
 
-    public int CreateTexture(byte[] rgba, int width, int height)
+    public int CreateTexture(ReadOnlySpan<byte> rgba, int width, int height)
     {
         CreateTextureCalls++;
         return _nextTextureId++;
     }
 
     public void DestroyTexture(int textureId) => DestroyTextureCalls++;
-
-    private static RenderList CloneRenderList(RenderList source)
-    {
-        var clone = new RenderList();
-        clone.Vertices.AddRange(source.Vertices);
-        clone.Indices.AddRange(source.Indices);
-        clone.Commands.AddRange(source.Commands);
-        return clone;
-    }
 }
 
 internal sealed class UiTestPlatform : IUiPlatform

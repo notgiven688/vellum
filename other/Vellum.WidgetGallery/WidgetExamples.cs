@@ -74,28 +74,28 @@ internal static class WidgetExamples
             ui.ColorPickerPopup("Accent", ref color, 240f, pickerWidth: 300f, id: "accent-popup");
         }, Mouse: new Vector2(36f, 28f), Input: new UiInputState(timeSeconds: 0)),
 
-        new("slider", "Slider", "Controls", 360, 96, (ui, _) =>
+        new("slider", "Slider (float)", "Controls", 360, 96, (ui, _) =>
         {
             float volume = 65f;
             ui.Slider("Volume", ref volume, 0f, 100f, 260f, id: "volume");
         }),
 
-        new("slider-int", "SliderInt", "Controls", 360, 96, (ui, _) =>
+        new("slider-int", "Slider (int)", "Controls", 360, 96, (ui, _) =>
         {
             int retries = 3;
-            ui.SliderInt("Retries", ref retries, 0, 8, 260f, id: "retries");
+            ui.Slider("Retries", ref retries, 0, 8, 260f, id: "retries");
         }),
 
-        new("drag-float", "DragFloat", "Controls", 320, 92, (ui, _) =>
+        new("drag-float", "Drag (float)", "Controls", 320, 92, (ui, _) =>
         {
             float value = 1.25f;
-            ui.DragFloat("Gain", ref value, speed: 0.05f, min: 0f, max: 4f, width: 160f, id: "gain");
+            ui.Drag("Gain", ref value, speed: 0.05f, min: 0f, max: 4f, width: 160f, id: "gain");
         }),
 
-        new("drag-int", "DragInt", "Controls", 320, 92, (ui, _) =>
+        new("drag-int", "Drag (int)", "Controls", 320, 92, (ui, _) =>
         {
             int value = 12;
-            ui.DragInt("Count", ref value, speed: 1f, min: 0, max: 99, width: 160f, id: "count");
+            ui.Drag("Count", ref value, speed: 1f, min: 0, max: 99, width: 160f, id: "count");
         }),
 
         new("progress-bar", "ProgressBar", "Status", 360, 92, (ui, _) =>
@@ -206,6 +206,14 @@ internal static class WidgetExamples
             });
         }),
 
+        new("virtual-list", "VirtualList", "Layout", 360, 208, (ui, _) =>
+        {
+            ui.VirtualList("objects", 10_000, 36f, static (row, i) =>
+            {
+                row.Selectable($"Object {i + 1:0000}", selected: i == 1, width: row.AvailableWidth);
+            }, height: 180f);
+        }),
+
         new("scroll-area-both", "ScrollAreaBoth", "Layout", 380, 168, (ui, _) =>
         {
             ui.ScrollAreaBoth("canvas", 280f, 108f, area =>
@@ -285,7 +293,7 @@ internal static class WidgetExamples
             {
                 string entityName = "Camera";
                 window.Label("Selected entity", color: window.Theme.Accent);
-                window.TextField("entity", ref entityName, window.AvailableWidth);
+                window.TextField("entity", ref entityName);
                 bool visible = true;
                 window.Checkbox("Visible", ref visible);
             }, resizable: true, id: "inspector");
@@ -310,16 +318,16 @@ internal static class WidgetExamples
             string entityName = "Camera";
             bool enabled = true;
             window.Label("Entity", color: window.Theme.Accent);
-            window.TextField("entity", ref entityName, window.AvailableWidth);
+            window.TextField("entity", ref entityName);
             window.Checkbox("Enabled", ref enabled);
         }, resizable: true, id: "dock-inspector");
 
         ui.Window("Metrics", metricsState, 180f, window =>
         {
             window.Label("Frame", color: window.Theme.Accent);
-            window.ProgressBar(0.42f, window.AvailableWidth, overlay: "7.0 ms");
+            window.ProgressBar(0.42f, overlay: "7.0 ms");
             float[] samples = [0.18f, 0.32f, 0.28f, 0.54f, 0.48f, 0.68f, 0.44f, 0.58f];
-            window.Histogram(samples, window.AvailableWidth, 64f);
+            window.Histogram(samples, height: 64f);
         }, resizable: true, id: "dock-metrics");
     }
 

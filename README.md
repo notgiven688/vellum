@@ -23,55 +23,40 @@ Immediate-mode GUI libraries are shallow by nature: apart from font rendering, m
 
 ## Quick Example
 
-State lives in your own variables, and you redraw the UI each frame. A host backend is responsible for window creation, input collection, and implementing `IRenderer`.
+The host supplies an `IRenderer`, logical mouse coordinates, and one `UiInputState` per frame. Keep `Ui` and the values you edit alive across frames. The host loop below assumes `app` provides the window and input.
 
 ```csharp
-using System.Numerics;
 using Vellum;
-using Vellum.Rendering;
 
-IRenderer renderer = /* your backend */;
-var ui = new Ui(renderer)
-{
-    Theme = ThemePresets.Dark()
-};
-
-var state = new AppState();
+using var ui = new Ui(renderer) { Theme = ThemePresets.Dark() };
+string name = "Crate";
+float mass = 2f;
+int iterations = 8;
 
 while (app.Running)
 {
-    Vector2 mousePos = app.MousePosition;
-    UiInputState input = app.UiInput;
-
-    ui.Frame(app.Width, app.Height, mousePos, input, state, static (root, state) =>
+    UiInputState input = app.BuildUiInput();
+    ui.Frame(app.Width, app.Height, app.MousePosition, input, root =>
     {
-        root.FillViewport(root.Theme.SurfaceBg);
+        using var width = root.MaxWidth(360f, UiAlign.Center);
+        root.Heading("Rigid body");
+        root.Label("Name");
+        root.TextField("name", ref name);
+        root.Slider("Mass", ref mass, 0.1f, 50f, format: "{0:0.0} kg");
+        root.Drag("Iterations", ref iterations, min: 1, max: 64);
 
-        using (root.MaxWidth(420f, UiAlign.Center))
+        if (root.Button("Reset").Activated)
         {
-            root.Panel(root.AvailableWidth, state, static (panel, state) =>
-            {
-                panel.Heading("Hello");
-                panel.Label("Vellum is immediate-mode.");
-                panel.Spacing(8f);
-
-                if (panel.Button("Increment").Clicked)
-                    state.Clicks++;
-
-                panel.Label($"Clicks: {state.Clicks}");
-            });
+            mass = 2f;
+            iterations = 8;
         }
     });
-
-    bool wantsMouse = ui.WantsCaptureMouse;
-    bool wantsKeyboard = ui.WantsCaptureKeyboard;
-}
-
-sealed class AppState
-{
-    public int Clicks;
 }
 ```
+
+Editors use the remaining width by default. `Activated` accepts a pointer click or keyboard submission. Check `Changed` to react to a new value. After each frame, use `ui.WantsCaptureMouse` and `ui.WantsCaptureKeyboard` to decide which input to pass on to the rest of the application.
+
+See the [quickstart](docs/docs/quickstart.md) for a reusable inspector and the [migration guide](docs/docs/guides/migration.md) for breaking changes to input, IDs, numeric controls, command handling, and custom renderers.
 
 ## What Is Here
 
@@ -89,7 +74,7 @@ The current library already includes:
 - selectables, combo boxes, sliders, drag controls, color pickers, histograms, progress bars, and spinners
 - text fields and multiline text areas
 - menu bars, cascading menus, shortcut gutters, popups, and modal popups
-- vertical and both-axis scroll areas
+- vertical and both-axis scroll areas, plus virtual lists for large fixed-height collections
 - compact tables
 - tabs, tree views, movable windows, dock spaces, tooltips, and a custom canvas/painter path
 
@@ -97,13 +82,27 @@ The basic functionality is there. The remaining work is mostly polish, hardening
 
 The core library also ships two built-in theme presets: `ThemePresets.Dark()` and `ThemePresets.Light()`.
 
+## Large Lists
+
+`VirtualList` calls your drawing code only for rows that intersect the viewport. The row height includes the space between items. Keep the selection in your application.
+
+```csharp
+ui.VirtualList("objects", names.Length, 36f, (row, index) =>
+{
+    if (row.Selectable(names[index], selectedIndex == index).Activated)
+        selectedIndex = index;
+}, height: 320f);
+```
+
+See [API style](docs/docs/guides/api-style.md) for row identity, clipping, and the explicit-state overload.
+
 ## Windows And Docking
 
 Windows keep persistent position, size, collapse, and close state in `WindowState`. Docking is opt-in through `DockingState`; once assigned to `Ui.Docking`, declared windows can be dragged into a `DockSpace`.
 
 ```csharp
 var docking = new DockingState();
-var inspector = new WindowState(new Vector2(40f, 40f), new Vector2(320f, 220f));
+var inspector = new WindowState(new System.Numerics.Vector2(40f, 40f), new System.Numerics.Vector2(320f, 220f));
 
 ui.Docking = docking;
 
@@ -117,6 +116,10 @@ ui.Frame(width, height, mouse, input, root =>
     }, resizable: true);
 });
 ```
+
+## Writing a backend
+
+Implement the five methods of `Vellum.Rendering.IRenderer`. The renderer receives read-only spans of vertices, 32-bit indices, and ordered draw commands. The [OpenTK demo](src/Vellum.Demo/OpenTkRenderer.cs) uploads Vellum’s 20-byte vertices directly. See the [backend guide](docs/docs/guides/backends.md) for buffer lifetimes, clipping, and blending.
 
 ## Fonts
 
@@ -146,8 +149,11 @@ The text stack is deliberately small: it supports basic TrueType glyph lookup, m
 
 ## Build
 
+The library targets .NET 8. Use the .NET 10 SDK for the solution, tests, and demos. The solution includes the OpenTK and Raylib desktop hosts, the software renderer, and the gallery generator.
+
 ```bash
-dotnet build src/vellum.slnx
+dotnet build src/vellum.slnx -c Release
+dotnet test src/vellum.slnx -c Release --no-build
 ```
 
 Run the headless performance benchmarks:
@@ -167,6 +173,15 @@ Run the default OpenTK demo:
 ```bash
 dotnet run --project src/Vellum.Demo/Vellum.Demo.csproj
 ```
+
+The browser project builds separately with the WebAssembly tools workload. From the repository root, build a release bundle with the following commands.
+
+```bash
+dotnet workload install wasm-tools
+dotnet publish other/Vellum.Web -c Release
+```
+
+To update the gallery, run `dotnet run --project other/Vellum.WidgetGallery -c Release`. With DocFX installed, `./docs/run` builds the API reference and serves the documentation locally.
 
 ## Acknowledgements
 

@@ -28,6 +28,12 @@ Vellum currently supports:
 - multiline text areas;
 - caret movement, selection, clipboard operations, and common editing keys.
 
+## Editing text
+
+Text fields and text areas use .NET text element boundaries for mouse placement, arrow keys, selection, and deletion. For example, Backspace removes a letter and its combining accent together. Rendering still looks up glyphs by codepoint, so a sequence can act as one editing unit even when the font draws several glyphs.
+
+The mouse wheel scrolls a text area independently of the caret, including in read-only mode. Moving the caret, dragging a selection, or editing the text brings the caret back into view.
+
 ## Deliberately Not Supported
 
 Vellum does not currently implement:
@@ -70,6 +76,14 @@ root.Button($"{MaterialSymbols.Home} Home");
 `TrueTypeFont`, `UiFont`, `UiFontSource`, `UiFonts`, `MaterialSymbols`, `GlyphMetrics`, `ScaledGlyphMetrics`, and `FontVMetrics` are public as advanced font API. They are useful when an application wants to inspect metrics, rasterize glyphs directly, tune fallback font placement, or build custom diagnostics.
 
 Font table parsing, outline loading, rasterization internals, and glyph atlas construction are internal implementation details.
+
+## Atlas reuse and resizing
+
+Each `Ui` caches glyphs by font stack, logical text size, raster scale, and LCD mode. Reuse a font stack across frames. Vellum keeps a CPU bitmap for each active atlas so it can add glyphs without rasterizing earlier ones again. Missing characters share the font's fallback image.
+
+Automatic DPI handling rounds the scale used to choose an atlas to the nearest 1/64. This absorbs small fluctuations from integer framebuffer dimensions during a resize. The reported `TextRasterScale`, layout, and input coordinates retain their original precision. For exact control, set `AutoTextRasterScale = false` and choose a `TextRasterScale` of at least 1.
+
+Vellum keeps all atlases used this frame and evicts the least recently used idle atlases when the cache exceeds 16. It also releases atlases unused for more than 120 frames, including their cached text layouts. Disposing the `Ui` releases the remaining textures.
 
 ## Backend Expectations
 

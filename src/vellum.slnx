@@ -1,4 +1,9 @@
 <Solution>
+  <Folder Name="/Other/">
+    <Project Path="../other/Vellum.RaylibDemo/Vellum.RaylibDemo.csproj" />
+    <Project Path="../other/Vellum.SoftwareRendering/Vellum.SoftwareRendering.csproj" />
+    <Project Path="../other/Vellum.WidgetGallery/Vellum.WidgetGallery.csproj" />
+  </Folder>
   <Project Path="Vellum.Demo/Vellum.Demo.csproj" />
   <Project Path="Vellum.Benchmarks/Vellum.Benchmarks.csproj" />
   <Project Path="Vellum/Vellum.csproj" />

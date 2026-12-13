@@ -1,13 +1,13 @@
 namespace Vellum;
 
 /// <summary>
-/// Strongly-typed identifier accepted by widget <c>id:</c> parameters, explicit-ID
-/// containers, and <see cref="Ui.RequestFocus(UiWidgetKind, UiId)"/>. Construct one implicitly from
+/// Stable key for ID scopes, widgets, containers and <see cref="Ui.RequestFocus(UiWidgetKind, UiId)"/>.
+/// Construct one implicitly from
 /// <see cref="string"/>, <see cref="int"/>, <see cref="long"/>, <see cref="ulong"/>, or
 /// <see cref="System.Guid"/>, or call the <c>From*</c> factories explicitly.
 /// </summary>
 /// <remarks>
-/// Use stable data identity for <see cref="UiId"/> values. If an ID is derived
+/// Keep the key's type and value stable across frames and focus requests. If an ID is derived
 /// from editable text, changing that text creates a new widget identity and
 /// Vellum will not carry over UI state such as focus, scroll positions, or
 /// selected tabs.
@@ -39,10 +39,10 @@ public readonly struct UiId : System.IEquatable<UiId>
     public static UiId FromInt32(int value) => new(HashInt(value));
 
     /// <summary>Creates a <see cref="UiId"/> from a 64-bit signed integer.</summary>
-    public static UiId FromInt64(long value) => new(HashLong(value));
+    public static UiId FromInt64(long value) => new(HashLong(unchecked((ulong)value), SignedLongTag));
 
     /// <summary>Creates a <see cref="UiId"/> from a 64-bit unsigned integer.</summary>
-    public static UiId FromUInt64(ulong value) => new(HashLong(unchecked((long)value)));
+    public static UiId FromUInt64(ulong value) => new(HashLong(value, UnsignedLongTag));
 
     /// <summary>Creates a <see cref="UiId"/> from a <see cref="System.Guid"/>.</summary>
     public static UiId FromGuid(System.Guid value) => new(HashGuid(value));
@@ -77,6 +77,15 @@ public readonly struct UiId : System.IEquatable<UiId>
     /// <summary>Inequality operator.</summary>
     public static bool operator !=(UiId left, UiId right) => !left.Equals(right);
 
+    // Prefix non-text keys with a tag outside the UTF-16 range. Otherwise e.g.
+    // the integer 65 and the label "A" feed exactly the same data into FNV.
+    private const uint IntTag = 0x10000;
+    private const uint SignedLongTag = 0x10001;
+    private const uint UnsignedLongTag = 0x10002;
+    private const uint GuidTag = 0x10003;
+
+    private static uint TypedSeed(uint tag) => unchecked((2166136261u ^ tag) * 16777619u);
+
     internal static int HashString(System.ReadOnlySpan<char> text)
     {
         unchecked
@@ -96,19 +105,18 @@ public readonly struct UiId : System.IEquatable<UiId>
     {
         unchecked
         {
-            uint hash = 2166136261;
+            uint hash = TypedSeed(IntTag);
             hash ^= (uint)value;
             hash *= 16777619;
             return (int)hash;
         }
     }
 
-    internal static int HashLong(long value)
+    private static int HashLong(ulong bits, uint tag)
     {
         unchecked
         {
-            uint hash = 2166136261;
-            ulong bits = (ulong)value;
+            uint hash = TypedSeed(tag);
             hash ^= (uint)bits;
             hash *= 16777619;
             hash ^= (uint)(bits >> 32);
@@ -117,14 +125,14 @@ public readonly struct UiId : System.IEquatable<UiId>
         }
     }
 
-    internal static int HashGuid(System.Guid value)
+    private static int HashGuid(System.Guid value)
     {
         System.Span<byte> bytes = stackalloc byte[16];
         value.TryWriteBytes(bytes);
 
         unchecked
         {
-            uint hash = 2166136261;
+            uint hash = TypedSeed(GuidTag);
             foreach (byte b in bytes)
             {
                 hash ^= b;

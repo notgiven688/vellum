@@ -37,6 +37,24 @@ public readonly record struct RenderFrameInfo(
     public float MaxScale => MathF.Max(ScaleX, ScaleY);
 
     /// <summary>
+    /// Converts a logical clip to a top-left framebuffer rectangle in whole pixels.
+    /// Rounds the edges outward and clamps them to the render target.
+    /// </summary>
+    /// <remarks>For bottom-left scissor coordinates use FramebufferHeight - Y - Height.</remarks>
+    public (int X, int Y, int Width, int Height) GetFramebufferClip(ClipRect clip)
+    {
+        if (clip.IsEmpty || FramebufferWidth <= 0 || FramebufferHeight <= 0)
+            return default;
+
+        float sx = ScaleX, sy = ScaleY;
+        int left = (int)Math.Clamp(MathF.Floor(clip.X * sx), 0, FramebufferWidth);
+        int top = (int)Math.Clamp(MathF.Floor(clip.Y * sy), 0, FramebufferHeight);
+        int right = (int)Math.Clamp(MathF.Ceiling((clip.X + clip.Width) * sx), 0, FramebufferWidth);
+        int bottom = (int)Math.Clamp(MathF.Ceiling((clip.Y + clip.Height) * sy), 0, FramebufferHeight);
+        return (left, top, right - left, bottom - top);
+    }
+
+    /// <summary>
     /// Returns a frame descriptor with non-negative dimensions and positive finite scale values.
     /// </summary>
     public RenderFrameInfo Normalized()

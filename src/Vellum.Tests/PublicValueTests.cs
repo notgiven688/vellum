@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Vellum.Rendering;
 using Xunit;
 
@@ -6,6 +7,59 @@ namespace Vellum.Tests;
 
 public sealed class PublicValueTests
 {
+    [Fact]
+    public void DrawVertexCanBeUploadedAsTwoFloatPairsAndRgbaBytes()
+    {
+        ReadOnlySpan<DrawVertex> vertices =
+        [
+            new(new Vector2(1f, 2f), new Vector2(0.25f, 0.75f), new Color(11, 22, 33, 44)),
+            new(new Vector2(3f, 4f), Vector2.Zero, Color.Blue)
+        ];
+        var bytes = MemoryMarshal.AsBytes(vertices);
+        Assert.Equal(40, bytes.Length);
+        Assert.Equal(new Vector2(1f, 2f), MemoryMarshal.Read<Vector2>(bytes));
+        Assert.Equal(new Vector2(0.25f, 0.75f), MemoryMarshal.Read<Vector2>(bytes[8..]));
+        Assert.Equal(new byte[] { 11, 22, 33, 44 }, bytes[16..20].ToArray());
+        Assert.Equal(new Vector2(3f, 4f), MemoryMarshal.Read<Vector2>(bytes[20..]));
+    }
+
+    [Fact]
+    public void RenderListSpansOnlyIncludeActiveGeometryAfterReuse()
+    {
+        var painter = new Painter();
+        painter.FillRect(0, 0, 4, 4, Color.Blue);
+        painter.FillRect(8, 8, 4, 4, Color.Red);
+        var list = painter.RenderList;
+        var snapshot = new RenderSnapshot(list);
+        painter.Clear();
+        Assert.True(list.Vertices.IsEmpty && list.Indices.IsEmpty && list.Commands.IsEmpty);
+
+        painter.FillRect(1, 1, 2, 2, Color.Green);
+        ReadOnlySpan<DrawVertex> vertices = list.Vertices;
+        ReadOnlySpan<uint> indices = list.Indices;
+        ReadOnlySpan<DrawCommand> commands = list.Commands;
+        Assert.Equal(4, vertices.Length);
+        Assert.Equal(Color.Green, vertices[0].Color);
+        Assert.Equal(6, indices.Length);
+        Assert.Equal(1, commands.Length);
+        Assert.Equal(6, commands[0].IndexCount);
+        Assert.Equal(8, snapshot.Vertices.Length);
+        Assert.Equal(Color.Blue, snapshot.Vertices[0].Color);
+        Assert.Equal(12, snapshot.Commands[0].IndexCount);
+    }
+
+    [Fact]
+    public void FramebufferClipRoundsEdgesOutwardAndClampsToTheTarget()
+    {
+        var frame = new RenderFrameInfo(64, 64, 80, 96);
+        Assert.Equal((1, 1, 6, 7), frame.GetFramebufferClip(new ClipRect(1, 1, 4, 4)));
+        Assert.Equal((0, 0, 80, 96), frame.GetFramebufferClip(new ClipRect(-2, -3, 80, 90)));
+        Assert.Equal((78, 94, 2, 2), frame.GetFramebufferClip(new ClipRect(63, 63, 10, 10)));
+        Assert.Equal(0, frame.GetFramebufferClip(new ClipRect(-10, 1, 3, 2)).Width);
+        Assert.Equal(0, frame.GetFramebufferClip(new ClipRect(1, 1, 0, 2)).Width);
+        Assert.Equal(0, frame.GetFramebufferClip(new ClipRect(1, 1, 2, -1)).Height);
+    }
+
     [Fact]
     public void Color_Factories_Equality_And_WithAlpha_Work()
     {
@@ -72,7 +126,7 @@ public sealed class PublicValueTests
         bool popupRendered = false;
         ui.OpenPopup(17);
 
-        ui.Frame(320, 240, Vector2.Zero, false, frame =>
+        ui.Frame(320, 240, Vector2.Zero, default, frame =>
         {
             frame.ScrollArea(1, 80, 42, area => area.Label("Vertical"));
             frame.ScrollAreaBoth(2L, 80, 42, area => area.Label("Both"));
@@ -107,7 +161,7 @@ public sealed class PublicValueTests
         WindowState windowState = new(new Vector2(12f, 12f));
 
         ui.OpenPopup(9);
-        ui.Frame(320, 240, Vector2.Zero, false, frame =>
+        ui.Frame(320, 240, Vector2.Zero, default, frame =>
         {
             frame.Window("Inspector", windowState, 120, windowCount, static (window, count) =>
             {
@@ -123,7 +177,7 @@ public sealed class PublicValueTests
         });
 
         ui.OpenPopup(10);
-        ui.Frame(320, 240, Vector2.Zero, false, frame =>
+        ui.Frame(320, 240, Vector2.Zero, default, frame =>
         {
             frame.ModalPopup(10, 120, 80, modalCount, static (popup, count) =>
             {
@@ -133,7 +187,7 @@ public sealed class PublicValueTests
         });
 
         ui.OpenPopup(20);
-        ui.Frame(320, 240, Vector2.Zero, false, frame =>
+        ui.Frame(320, 240, Vector2.Zero, default, frame =>
         {
             frame.ContextMenu(20, default, contextCount, static (popup, count) =>
             {
@@ -142,7 +196,7 @@ public sealed class PublicValueTests
             });
         });
 
-        ui.Frame(320, 240, Vector2.Zero, false, frame =>
+        ui.Frame(320, 240, Vector2.Zero, default, frame =>
         {
             frame.MenuBar(menuCount, static (bar, count) =>
             {

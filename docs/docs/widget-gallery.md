@@ -54,17 +54,17 @@ This page is generated from curated widget examples in `other/Vellum.WidgetGalle
 | --- | --- |
 | ![Combo Box - Dark](images/widgets/combo-box-dark.png) | ![Combo Box - Light](images/widgets/combo-box-light.png) |
 
-### DragFloat
+### Drag (float)
 
 | Dark | Light |
 | --- | --- |
-| ![DragFloat - Dark](images/widgets/drag-float-dark.png) | ![DragFloat - Light](images/widgets/drag-float-light.png) |
+| ![Drag (float) - Dark](images/widgets/drag-float-dark.png) | ![Drag (float) - Light](images/widgets/drag-float-light.png) |
 
-### DragInt
+### Drag (int)
 
 | Dark | Light |
 | --- | --- |
-| ![DragInt - Dark](images/widgets/drag-int-dark.png) | ![DragInt - Light](images/widgets/drag-int-light.png) |
+| ![Drag (int) - Dark](images/widgets/drag-int-dark.png) | ![Drag (int) - Light](images/widgets/drag-int-light.png) |
 
 ### Radio Button
 
@@ -78,17 +78,17 @@ This page is generated from curated widget examples in `other/Vellum.WidgetGalle
 | --- | --- |
 | ![Selectable - Dark](images/widgets/selectable-dark.png) | ![Selectable - Light](images/widgets/selectable-light.png) |
 
-### Slider
+### Slider (float)
 
 | Dark | Light |
 | --- | --- |
-| ![Slider - Dark](images/widgets/slider-dark.png) | ![Slider - Light](images/widgets/slider-light.png) |
+| ![Slider (float) - Dark](images/widgets/slider-dark.png) | ![Slider (float) - Light](images/widgets/slider-light.png) |
 
-### SliderInt
+### Slider (int)
 
 | Dark | Light |
 | --- | --- |
-| ![SliderInt - Dark](images/widgets/slider-int-dark.png) | ![SliderInt - Light](images/widgets/slider-int-light.png) |
+| ![Slider (int) - Dark](images/widgets/slider-int-dark.png) | ![Slider (int) - Light](images/widgets/slider-int-light.png) |
 
 ### Switch
 
@@ -167,6 +167,12 @@ This page is generated from curated widget examples in `other/Vellum.WidgetGalle
 | Dark | Light |
 | --- | --- |
 | ![Table - Dark](images/widgets/table-dark.png) | ![Table - Light](images/widgets/table-light.png) |
+
+### VirtualList
+
+| Dark | Light |
+| --- | --- |
+| ![VirtualList - Dark](images/widgets/virtual-list-dark.png) | ![VirtualList - Light](images/widgets/virtual-list-light.png) |
 
 ## Media
 

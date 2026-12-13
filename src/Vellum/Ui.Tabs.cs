@@ -134,12 +134,11 @@ public sealed partial class Ui
 
         bool pressed = _activeId == tabId && IsMouseDown(UiMouseButton.Left);
         bool clicked = IsMouseReleased(UiMouseButton.Left) && _activeId == tabId && _hotId == tabId;
-        if (focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         bool selected = ctx.State.SelectedIndex == index;
         bool changed = false;
-        if (clicked && !selected)
+        if ((clicked || submitted) && !selected)
         {
             ctx.State.SelectedIndex = index;
             selected = true;
@@ -172,6 +171,6 @@ public sealed partial class Ui
             ctx.SelectedContent = DeferredUiContent.Create(state, content);
         }
 
-        return new Response(x, y, w, h, hover, pressed, clicked, focused: focused, changed: changed);
+        return new Response(x, y, w, h, hover, pressed, clicked, focused: focused, submitted: submitted, changed: changed);
     }
 }

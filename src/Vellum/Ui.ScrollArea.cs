@@ -39,185 +39,7 @@ public sealed partial class Ui
 
     /// <summary>Draws a vertical scroll area.</summary>
     public Response ScrollArea(UiId id, float width, float height, Action<Ui> content, bool enabled = true)
-    {
-        enabled = ResolveEnabled(enabled);
-        const float ScrollbarGap = 4f;
-
-        id = RequireSpecifiedId(id, nameof(id));
-        int widgetId = MakeWidgetId(UiWidgetKind.ScrollArea, id);
-        RegisterWidgetId(widgetId, "ScrollArea");
-        var state = GetState<ScrollAreaState>(widgetId);
-        var (x, y) = Place(width, height);
-        float border = FrameBorderWidth;
-        float scrollbarRadius = MathF.Min(FrameRadius, Theme.ScrollbarWidth * 0.5f);
-
-        float scrollbarReserve = Theme.ScrollbarWidth + ScrollbarGap;
-        float viewX = x + border;
-        float viewY = y + border;
-        float viewW = MathF.Max(0, width - border * 2 - scrollbarReserve);
-        float viewH = MathF.Max(0, height - border * 2);
-        float trackX = x + width - border - Theme.ScrollbarWidth;
-        float trackY = viewY;
-        float trackH = viewH;
-
-        bool hover = enabled && PointIn(x, y, width, height);
-        if (hover) _hotId = widgetId;
-
-        bool changed = false;
-        if (!enabled)
-        {
-            state.DraggingThumb = false;
-            state.DraggingContent = false;
-        }
-
-        if (!IsMouseDown(UiMouseButton.Left))
-        {
-            state.DraggingThumb = false;
-            state.DraggingContent = false;
-        }
-
-        float previousContentHeight = MathF.Max(state.ContentHeight, viewH);
-        float previousMaxScroll = MathF.Max(0, previousContentHeight - viewH);
-        bool hadScrollbar = previousMaxScroll > 0.5f;
-        float thumbH = hadScrollbar
-            ? MathF.Max(Theme.ScrollbarMinThumbSize, (viewH * viewH) / previousContentHeight)
-            : 0;
-        float thumbTravel = MathF.Max(0, viewH - thumbH);
-        float thumbY = thumbTravel > 0 && previousMaxScroll > 0
-            ? viewY + (state.ScrollY / previousMaxScroll) * thumbTravel
-            : viewY;
-        bool thumbHover = enabled && hadScrollbar && PointIn(trackX, thumbY, Theme.ScrollbarWidth, thumbH);
-
-        bool mousePressed = enabled && IsMousePressed(UiMouseButton.Left);
-        if (mousePressed && thumbHover)
-        {
-            _activeId = widgetId;
-            state.DraggingThumb = true;
-            state.DraggingContent = false;
-            state.ThumbDragOffsetY = _mouse.Y - thumbY;
-        }
-
-        if (enabled && hover && _input.WheelDelta.Y != 0 && !state.DraggingThumb && !state.DraggingContent)
-        {
-            float clampedBefore = Math.Clamp(state.ScrollY, 0, previousMaxScroll);
-            float previous = state.ScrollY;
-            state.ScrollY = Math.Clamp(clampedBefore - _input.WheelDelta.Y * Theme.ScrollWheelStep, 0, previousMaxScroll);
-            changed |= MathF.Abs(state.ScrollY - previous) > 0.01f;
-        }
-
-        if (enabled && state.DraggingThumb && _activeId == widgetId && IsMouseDown(UiMouseButton.Left) && thumbTravel > 0 && previousMaxScroll > 0)
-        {
-            float thumbTop = Math.Clamp(_mouse.Y - state.ThumbDragOffsetY, viewY, viewY + thumbTravel);
-            float scrollRatio = (thumbTop - viewY) / thumbTravel;
-            float previous = state.ScrollY;
-            state.ScrollY = scrollRatio * previousMaxScroll;
-            changed |= MathF.Abs(state.ScrollY - previous) > 0.01f;
-        }
-
-        if (enabled && state.DraggingContent && _activeId == widgetId && IsMouseDown(UiMouseButton.Left) && previousMaxScroll > 0)
-        {
-            float deltaY = _mouse.Y - state.ContentDragStartMouseY;
-            float previous = state.ScrollY;
-            state.ScrollY = Math.Clamp(state.ContentDragStartScrollY - deltaY, 0, previousMaxScroll);
-            changed |= MathF.Abs(state.ScrollY - previous) > 0.01f;
-        }
-
-        state.ScrollY = Math.Clamp(state.ScrollY, 0, previousMaxScroll);
-
-        DrawFrameRect(x, y, width, height, Theme.ScrollAreaBg, Theme.ScrollAreaBorder);
-
-        _painter.PushClip(viewX, viewY, viewW, viewH);
-        PushHitClip(viewX, viewY, viewW, viewH);
-
-        _layouts.Add(new LayoutScope
-        {
-            OriginX = viewX,
-            OriginY = viewY - state.ScrollY,
-            CursorX = viewX,
-            CursorY = viewY - state.ScrollY,
-            Dir = LayoutDir.Vertical,
-            WidthConstraint = viewW,
-            HasWidthConstraint = true,
-            Empty = true
-        });
-
-        LayoutScope inner;
-        try
-        {
-            content(this);
-            inner = _layouts[^1];
-        }
-        finally
-        {
-            _layouts.RemoveAt(_layouts.Count - 1);
-            PopHitClip();
-            _painter.PopClip();
-        }
-
-        float contentWidth = inner.Dir == LayoutDir.Horizontal
-            ? inner.CursorX - inner.OriginX
-            : inner.MaxExtent;
-        float contentHeight = inner.Dir == LayoutDir.Horizontal
-            ? inner.MaxExtent
-            : inner.CursorY - inner.OriginY;
-
-        state.ContentHeight = contentHeight;
-        float maxScroll = MathF.Max(0, contentHeight - viewH);
-        float clampedScroll = Math.Clamp(state.ScrollY, 0, maxScroll);
-        changed |= MathF.Abs(clampedScroll - state.ScrollY) > 0.01f;
-        state.ScrollY = clampedScroll;
-
-        bool showScrollbar = maxScroll > 0.5f;
-        bool currentThumbHover = false;
-        if (!showScrollbar)
-        {
-            state.DraggingThumb = false;
-            state.DraggingContent = false;
-        }
-        else
-        {
-            float currentThumbH = MathF.Max(Theme.ScrollbarMinThumbSize, (viewH * viewH) / MathF.Max(contentHeight, viewH));
-            float currentThumbTravel = MathF.Max(0, viewH - currentThumbH);
-            float currentThumbY = currentThumbTravel > 0
-                ? viewY + (state.ScrollY / maxScroll) * currentThumbTravel
-                : viewY;
-
-            currentThumbHover = enabled && PointIn(trackX, currentThumbY, Theme.ScrollbarWidth, currentThumbH);
-            if (currentThumbHover || state.DraggingThumb)
-                RequestCursor(UiCursor.PointingHand);
-
-            _painter.DrawRect(trackX, trackY, Theme.ScrollbarWidth, trackH, Theme.ScrollbarTrack, radius: scrollbarRadius);
-
-            Color thumbColor = state.DraggingThumb && _activeId == widgetId
-                ? Theme.ScrollbarThumbActive
-                : currentThumbHover
-                    ? Theme.ScrollbarThumbHover
-                    : Theme.ScrollbarThumb;
-            _painter.DrawRect(trackX, currentThumbY, Theme.ScrollbarWidth, currentThumbH, thumbColor, radius: scrollbarRadius);
-        }
-
-        bool viewHover = enabled && showScrollbar && PointIn(viewX, viewY, viewW, viewH);
-        bool childClaimedHover = _hotId != 0 && _hotId != widgetId;
-        if (mousePressed && viewHover && !currentThumbHover && !state.DraggingThumb && !childClaimedHover)
-        {
-            _activeId = widgetId;
-            state.DraggingContent = true;
-            state.ContentDragStartMouseY = _mouse.Y;
-            state.ContentDragStartScrollY = state.ScrollY;
-        }
-
-        Advance(width, height);
-        return new Response(
-            x,
-            y,
-            width,
-            height,
-            hover,
-            enabled && (state.DraggingThumb || state.DraggingContent) && _activeId == widgetId && IsMouseDown(UiMouseButton.Left),
-            false,
-            changed: changed,
-            disabled: !enabled);
-    }
+        => ScrollArea(id, width, height, content, static (ui, draw) => draw(ui), enabled);
 
     /// <summary>Draws a vertical scroll area with explicit state passed to the content callback.</summary>
     /// <remarks>
@@ -225,13 +47,86 @@ public sealed partial class Ui
     /// application state while rendering scroll area content.
     /// </remarks>
     public Response ScrollArea<TState>(UiId id, float width, float height, TState contentState, Action<Ui, TState> content, bool enabled = true)
+        => ScrollAreaCore(id, width, height, contentState, content, enabled);
+
+    /// <summary>Draws the visible rows of a fixed-height list. Width defaults to the available space.</summary>
+    /// <remarks>Each zero-based index has its own ID scope. The row height includes any desired
+    /// spacing. Offscreen rows are skipped, so keep application data outside the callback.</remarks>
+    public Response VirtualList(UiId id, int count, float rowHeight, Action<Ui, int> drawRow,
+        float height = 200f, float? width = null, bool enabled = true)
     {
+        ArgumentNullException.ThrowIfNull(drawRow);
+        return VirtualList(id, count, rowHeight, drawRow, static (row, index, draw) => draw(row, index),
+            height, width, enabled);
+    }
+
+    /// <summary>Draws only visible rows, passing explicit state to each row callback.</summary>
+    public Response VirtualList<TState>(UiId id, int count, float rowHeight,
+        TState state, Action<Ui, int, TState> drawRow, float height = 200f, float? width = null, bool enabled = true)
+    {
+        ArgumentNullException.ThrowIfNull(drawRow);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (!float.IsFinite(rowHeight) || rowHeight <= 0 || !float.IsFinite(count * rowHeight))
+            throw new ArgumentOutOfRangeException(nameof(rowHeight));
+        if (!float.IsFinite(height) || height < 0)
+            throw new ArgumentOutOfRangeException(nameof(height));
+
+        return ScrollAreaCore(id, ResolveWidth(width), height, (id, count, rowHeight, state, drawRow, enabled),
+            static (area, list) =>
+            {
+                using var scope = area.Id(list.id);
+                using var disabled = area.Disabled(!list.enabled);
+                area.DrawVisibleRows(list.count, list.rowHeight, list.state, list.drawRow);
+            }, enabled, count * rowHeight);
+    }
+
+    private void DrawVisibleRows<TState>(int count, float rowHeight, TState state, Action<Ui, int, TState> drawRow)
+    {
+        var hit = _hitClips[^1];
+        var clip = new Rendering.ClipRect(hit.X, hit.Y, hit.W, hit.H).Intersect(new(0, 0, _vpW, _vpH));
+        if (clip.IsEmpty || count == 0) return;
+
+        float x = Top.OriginX, originY = Top.OriginY, width = Top.WidthConstraint;
+        int first = (int)Math.Clamp(Math.Floor((clip.Y - (double)originY) / rowHeight), 0, count);
+        int end = (int)Math.Clamp(Math.Ceiling((clip.Y + clip.Height - (double)originY) / rowHeight), first, count);
+        for (int i = first; i < end; i++)
+        {
+            float y = (float)(originY + i * (double)rowHeight);
+            using var rowId = Id(i);
+            _painter.PushClip(x, y, width, rowHeight);
+            PushHitClip(x, y, width, rowHeight);
+            _layouts.Add(new LayoutScope
+            {
+                OriginX = x, CursorX = x,
+                OriginY = y, CursorY = y,
+                Dir = LayoutDir.Vertical,
+                WidthConstraint = width, HasWidthConstraint = true,
+                Empty = true
+            });
+            try
+            {
+                drawRow(this, i, state);
+            }
+            finally
+            {
+                _layouts.RemoveAt(_layouts.Count - 1);
+                PopHitClip();
+                _painter.PopClip();
+            }
+        }
+    }
+
+    private Response ScrollAreaCore<TState>(UiId id, float width, float height, TState contentState,
+        Action<Ui, TState> content, bool enabled, float? knownHeight = null)
+    {
+        ArgumentNullException.ThrowIfNull(content);
         enabled = ResolveEnabled(enabled);
         const float ScrollbarGap = 4f;
 
         id = RequireSpecifiedId(id, nameof(id));
-        int widgetId = MakeWidgetId(UiWidgetKind.ScrollArea, id);
-        RegisterWidgetId(widgetId, "ScrollArea");
+        var kind = knownHeight.HasValue ? UiWidgetKind.VirtualList : UiWidgetKind.ScrollArea;
+        int widgetId = MakeWidgetId(kind, id);
+        RegisterWidgetId(widgetId, knownHeight.HasValue ? "VirtualList" : "ScrollArea");
         var state = GetState<ScrollAreaState>(widgetId);
         var (x, y) = Place(width, height);
         float border = FrameBorderWidth;
@@ -262,8 +157,13 @@ public sealed partial class Ui
             state.DraggingContent = false;
         }
 
-        float previousContentHeight = MathF.Max(state.ContentHeight, viewH);
+        float previousContentHeight = MathF.Max(knownHeight ?? state.ContentHeight, viewH);
         float previousMaxScroll = MathF.Max(0, previousContentHeight - viewH);
+        if (state.ScrollY > previousMaxScroll)
+        {
+            state.ScrollY = previousMaxScroll;
+            changed = true;
+        }
         bool hadScrollbar = previousMaxScroll > 0.5f;
         float thumbH = hadScrollbar
             ? MathF.Max(Theme.ScrollbarMinThumbSize, (viewH * viewH) / previousContentHeight)
@@ -340,12 +240,7 @@ public sealed partial class Ui
             _painter.PopClip();
         }
 
-        float contentWidth = inner.Dir == LayoutDir.Horizontal
-            ? inner.CursorX - inner.OriginX
-            : inner.MaxExtent;
-        float contentHeight = inner.Dir == LayoutDir.Horizontal
-            ? inner.MaxExtent
-            : inner.CursorY - inner.OriginY;
+        float contentHeight = knownHeight ?? (inner.CursorY - inner.OriginY);
 
         state.ContentHeight = contentHeight;
         float maxScroll = MathF.Max(0, contentHeight - viewH);

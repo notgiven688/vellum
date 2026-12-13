@@ -240,7 +240,7 @@ public sealed class UiMenuTests
         Response menu = default;
         Response item = default;
 
-        ui.Frame(640, 240, new Vector2(20, 20), false, frame =>
+        ui.Frame(640, 240, new Vector2(20, 20), default, frame =>
         {
             menu = frame.Menu(label, popup =>
             {

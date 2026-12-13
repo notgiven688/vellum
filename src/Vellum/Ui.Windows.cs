@@ -59,6 +59,8 @@ public sealed partial class Ui
     private enum WindowTitleIcon { Collapse, Expand, Close, Undock }
 
     /// <summary>Declares a floating window.</summary>
+    /// <remarks>Each visible body runs once during frame submission. When scrolling becomes
+    /// necessary or stops being necessary, the available width adjusts on the next frame.</remarks>
     public Response Window(string title, WindowState state, float width, Action<Ui> content,
         bool resizable = false, bool closable = true, bool header = true, UiId? id = null)
     {
@@ -82,7 +84,7 @@ public sealed partial class Ui
     /// <summary>Declares a floating window with explicit state passed to the content callback.</summary>
     /// <remarks>
     /// Use this overload with a <c>static</c> lambda to avoid capturing
-    /// application state in window content.
+    /// application state in window content. Each visible body runs once during frame submission.
     /// </remarks>
     /// <example>
     /// <code>
@@ -387,6 +389,60 @@ public sealed partial class Ui
         }
     }
 
+    // Use the previous measurement for scrollbar space. A width change can
+    // settle next frame without replaying application code or input.
+    private Painter RenderWindowBody(WindowRequest request, float x, float y, float width,
+        float? clipHeight, float scrollY, out float contentHeight)
+    {
+        var parent = _painter;
+        int previousWindow = _windowContextId;
+        var body = AcquireDeferredPainter();
+        _painter = body;
+        _windowContextId = request.WindowId;
+        _idStack.Push(request.WindowId);
+        if (clipHeight.HasValue)
+        {
+            _painter.PushClip(x, y, width, clipHeight.Value);
+            PushHitClip(x, y, width, clipHeight.Value);
+        }
+
+        _layouts.Add(new LayoutScope
+        {
+            OriginX = x,
+            OriginY = y - scrollY,
+            CursorX = x,
+            CursorY = y - scrollY,
+            Dir = LayoutDir.Vertical,
+            WidthConstraint = width,
+            HasWidthConstraint = true,
+            Empty = true
+        });
+
+        bool completed = false;
+        try
+        {
+            request.Content.Invoke(this);
+            contentHeight = Top.CursorY - Top.OriginY;
+            completed = true;
+            return body;
+        }
+        finally
+        {
+            _layouts.RemoveAt(_layouts.Count - 1);
+            if (clipHeight.HasValue)
+            {
+                PopHitClip();
+                _painter.PopClip();
+            }
+
+            _idStack.Pop();
+            _windowContextId = previousWindow;
+            _painter = parent;
+            if (!completed)
+                ReleaseDeferredPainter(body);
+        }
+    }
+
     private void RenderWindowRequest(WindowRequest request)
     {
         if (!request.Content.HasContent || !request.State.Open)
@@ -531,99 +587,12 @@ public sealed partial class Ui
 
         Painter? contentPainter = null;
         float contentHeight = 0f;
-        int hotIdAfterContent = hotIdBeforeContent;
-        bool hasInputEdgeThisFrame = _input.PressedKeys?.Count > 0 ||
-                                     _input.TextInput.Length > 0 ||
-                                     _input.WheelDelta.X != 0 ||
-                                     _input.WheelDelta.Y != 0;
-        for (int i = 0; i < _mouseButtonsPressed.Length && !hasInputEdgeThisFrame; i++)
-            hasInputEdgeThisFrame = _mouseButtonsPressed[i] || _mouseButtonsReleased[i];
-
-        Painter RenderContentPass(float availableWidth, out float passContentHeight, out int passHotId)
-        {
-            var parentPainter = _painter;
-            var passPainter = AcquireDeferredPainter();
-            _painter = passPainter;
-
-            int previousWindowContextId = _windowContextId;
-            _windowContextId = request.WindowId;
-            _idStack.Push(request.WindowId);
-
-            bool pushedBodyClip = scrollableBody;
-            if (pushedBodyClip)
-            {
-                _painter.PushClip(contentX, contentY, availableWidth, bodyClipH);
-                PushHitClip(contentX, contentY, availableWidth, bodyClipH);
-            }
-
-            _layouts.Add(new LayoutScope
-            {
-                OriginX = contentX,
-                OriginY = contentY - (scrollableBody ? runtime.ScrollY : 0f),
-                CursorX = contentX,
-                CursorY = contentY - (scrollableBody ? runtime.ScrollY : 0f),
-                Dir = LayoutDir.Vertical,
-                WidthConstraint = availableWidth,
-                HasWidthConstraint = true,
-                Empty = true
-            });
-
-            try
-            {
-                request.Content.Invoke(this);
-
-                var inner = _layouts[^1];
-                passContentHeight = inner.Dir == LayoutDir.Horizontal
-                    ? inner.MaxExtent
-                    : inner.CursorY - inner.OriginY;
-            }
-            finally
-            {
-                _layouts.RemoveAt(_layouts.Count - 1);
-                if (pushedBodyClip)
-                {
-                    PopHitClip();
-                    _painter.PopClip();
-                }
-                _idStack.Pop();
-                _windowContextId = previousWindowContextId;
-                _painter = parentPainter;
-            }
-
-            passHotId = _hotId;
-            return passPainter;
-        }
-
         if (!collapsedAtFrameStart)
         {
-            contentPainter = RenderContentPass(contentW, out contentHeight, out hotIdAfterContent);
+            contentPainter = RenderWindowBody(request, contentX, contentY, contentW,
+                scrollableBody ? bodyClipH : null, scrollableBody ? runtime.ScrollY : 0f, out contentHeight);
 
-            bool measuredBodyScrollable = scrollableBody && MathF.Max(0, contentHeight - bodyClipH) > 0.5f;
-            if (measuredBodyScrollable != bodyScrollable && !hasInputEdgeThisFrame)
-            {
-                ReleaseDeferredPainter(contentPainter);
-
-                bodyScrollable = measuredBodyScrollable;
-                scrollbarReserve = bodyScrollable ? Theme.ScrollbarWidth + ScrollbarGap : 0f;
-                contentW = MathF.Max(0, resolvedWidth - border * 2 - bodyPad.Horizontal - scrollbarReserve);
-
-                _hotId = hotIdBeforeContent;
-#if DEBUG
-                _idTrackingDisabledDepth++;
-                try
-                {
-                    contentPainter = RenderContentPass(contentW, out contentHeight, out hotIdAfterContent);
-                }
-                finally
-                {
-                    _idTrackingDisabledDepth--;
-                }
-#else
-                contentPainter = RenderContentPass(contentW, out contentHeight, out hotIdAfterContent);
-#endif
-            }
-
-            if (!bodyScrollable)
+            if (!scrollableBody || contentHeight - bodyClipH <= 0.5f)
             {
                 scrollTrackHovered = false;
                 scrollThumbHovered = false;
@@ -631,6 +600,7 @@ public sealed partial class Ui
                 runtime.DraggingScrollThumb = false;
             }
         }
+        int hotIdAfterContent = _hotId;
 
         float collapsedHeight = MathF.Max(0, border * 2 + titleBarHeight);
         float expandedHeight = MathF.Max(0, border * 2 + titleBarHeight + bodyPad.Vertical + contentHeight);

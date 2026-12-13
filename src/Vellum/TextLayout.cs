@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using Vellum.Rendering;
 
@@ -164,7 +165,6 @@ internal sealed class TextLayoutScratch
     internal TextLayout.TextElementInfo[] Elements = new TextLayout.TextElementInfo[256];
     internal int ElementsUsed;
     internal readonly List<TextLayout.LineSlice> Lines = new();
-    internal readonly List<string> Paragraphs = new();
     internal float[] PrefixWidths = new float[16];
     internal int[] LineCharIndices = new int[256];
     internal float[] LineCaretPositions = new float[256];
@@ -311,7 +311,28 @@ internal static class TextLayout
         return new TextLayoutResult(atlas, measuredWidth, height, clipWidth, truncated, scratch, glyphStart, scratch.GlyphsUsed - glyphStart);
     }
 
-    public static TextLineMetrics MeasureSingleLine(TextLayoutScratch scratch, string text, GlyphAtlas atlas)
+    public static TextLayoutResult LayoutEditableLine(
+        TextLayoutScratch scratch, ReadOnlySpan<char> text, GlyphAtlas atlas, out TextLineMetrics metrics)
+    {
+        int start = scratch.ElementsUsed;
+        metrics = MeasureSingleLine(scratch, text, atlas);
+        int glyphStart = scratch.GlyphsUsed;
+        AppendElements(scratch, start, scratch.ElementsUsed - start, atlas, atlas.GetScaledVMetrics().Ascent);
+        return new TextLayoutResult(atlas, metrics.Width, metrics.Height, null, false,
+            scratch, glyphStart, scratch.GlyphsUsed - glyphStart);
+    }
+
+    internal static int NextGraphemeBoundary(ReadOnlySpan<char> text, int start)
+    {
+        // Adjacent ASCII characters are separate text elements except for CRLF.
+        if (char.IsAscii(text[start]) && text[start] != '\r' &&
+            (start + 1 == text.Length || char.IsAscii(text[start + 1])))
+            return start + 1;
+
+        return start + StringInfo.GetNextTextElementLength(text[start..]);
+    }
+
+    public static TextLineMetrics MeasureSingleLine(TextLayoutScratch scratch, ReadOnlySpan<char> text, GlyphAtlas atlas)
     {
         var vm = atlas.GetScaledVMetrics();
         float lineHeight = MathF.Ceiling(vm.Ascent - vm.Descent);
@@ -322,21 +343,21 @@ internal static class TextLayout
         var charIndices = scratch.LineCharIndices;
         var caretPositions = scratch.LineCaretPositions;
 
-        if (elementsCount == 0)
-        {
-            charIndices[dataStart] = 0;
-            caretPositions[dataStart] = 0;
-            return new TextLineMetrics(0, lineHeight, 0, charIndices, caretPositions, dataStart);
-        }
-
         float penX = 0;
         int prevCodepoint = 0;
+        int nextBoundary = 0;
+        int graphemeCount = 0;
 
         for (int i = 0; i < elementsCount; i++)
         {
             var element = scratch.Elements[elementsStart + i];
-            charIndices[dataStart + i] = element.Start;
-            caretPositions[dataStart + i] = penX;
+            if (element.Start == nextBoundary)
+            {
+                charIndices[dataStart + graphemeCount] = element.Start;
+                caretPositions[dataStart + graphemeCount] = penX;
+                graphemeCount++;
+                nextBoundary = NextGraphemeBoundary(text, element.Start);
+            }
 
             if (prevCodepoint != 0 && element.Codepoint != 0)
                 penX += atlas.GetKernAdvance(prevCodepoint, element.Codepoint);
@@ -345,9 +366,9 @@ internal static class TextLayout
             prevCodepoint = element.Codepoint;
         }
 
-        charIndices[dataStart + elementsCount] = text.Length;
-        caretPositions[dataStart + elementsCount] = penX;
-        return new TextLineMetrics(penX, lineHeight, elementsCount, charIndices, caretPositions, dataStart);
+        charIndices[dataStart + graphemeCount] = text.Length;
+        caretPositions[dataStart + graphemeCount] = penX;
+        return new TextLineMetrics(penX, lineHeight, graphemeCount, charIndices, caretPositions, dataStart);
     }
 
     private static float LayoutLineSlice(
@@ -413,39 +434,24 @@ internal static class TextLayout
 
     private static void BuildLineSlices(TextLayoutScratch scratch, string text, GlyphAtlas atlas, float? maxWidth, TextWrapMode wrap)
     {
-        scratch.Paragraphs.Clear();
-        SplitLines(scratch.Paragraphs, text);
-
-        for (int i = 0; i < scratch.Paragraphs.Count; i++)
+        var remaining = text.AsSpan();
+        while (true)
         {
-            string paragraph = scratch.Paragraphs[i];
+            int newline = remaining.IndexOf('\n');
+            var paragraph = newline < 0 ? remaining : remaining[..newline];
+            if (!paragraph.IsEmpty && paragraph[^1] == '\r')
+                paragraph = paragraph[..^1];
+
             int start = scratch.ElementsUsed;
             int count = BuildTextElements(scratch, paragraph, atlas);
-
             if (wrap == TextWrapMode.WordWrap && maxWidth.HasValue && maxWidth.Value > 0)
-                BuildWrappedLineSlices(scratch, scratch.Lines, start, count, atlas, MathF.Max(0, maxWidth.Value));
+                BuildWrappedLineSlices(scratch, scratch.Lines, start, count, atlas, maxWidth.Value);
             else
                 scratch.Lines.Add(new LineSlice(start, count));
+
+            if (newline < 0) break;
+            remaining = remaining[(newline + 1)..];
         }
-    }
-
-    private static void SplitLines(List<string> sink, string text)
-    {
-        int start = 0;
-
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (text[i] != '\n') continue;
-
-            int length = i - start;
-            if (length > 0 && text[i - 1] == '\r') length--;
-            sink.Add(text.Substring(start, Math.Max(0, length)));
-            start = i + 1;
-        }
-
-        int tailLength = text.Length - start;
-        if (tailLength > 0 && text[^1] == '\r') tailLength--;
-        sink.Add(text.Substring(start, Math.Max(0, tailLength)));
     }
 
     private static void BuildWrappedLineSlices(TextLayoutScratch scratch, List<LineSlice> sink, int elementsStart, int elementsCount, GlyphAtlas atlas, float maxWidth)
@@ -490,13 +496,20 @@ internal static class TextLayout
                 break;
             }
 
+            // A separator just beyond the limit is itself a valid break.
+            if (scratch.Elements[elementsStart + end].IsWhitespace)
+                lastWhitespace = end;
+
             if (lastWhitespace >= start)
             {
                 int count = TrimTrailingWhitespace(scratch, elementsStart + start, (lastWhitespace + 1) - start);
-                sink.Add(new LineSlice(elementsStart + start, count));
+                if (count > 0)
+                    sink.Add(new LineSlice(elementsStart + start, count));
 
                 start = lastWhitespace + 1;
                 while (start < elementsCount && scratch.Elements[elementsStart + start].IsWhitespace) start++;
+                if (count == 0 && start == elementsCount)
+                    sink.Add(new LineSlice(elementsStart, 0));
                 continue;
             }
 
@@ -506,10 +519,9 @@ internal static class TextLayout
         }
     }
 
-    private static int BuildTextElements(TextLayoutScratch scratch, string text, GlyphAtlas atlas)
+    private static int BuildTextElements(TextLayoutScratch scratch, ReadOnlySpan<char> text, GlyphAtlas atlas)
     {
         int initialUsed = scratch.ElementsUsed;
-        var span = text.AsSpan();
         int charIndex = 0;
 
         while (charIndex < text.Length)
@@ -528,7 +540,7 @@ internal static class TextLayout
             }
             else
             {
-                OperationStatus status = Rune.DecodeFromUtf16(span.Slice(charIndex), out Rune rune, out consumed);
+                OperationStatus status = Rune.DecodeFromUtf16(text.Slice(charIndex), out Rune rune, out consumed);
                 if (status != OperationStatus.Done)
                 {
                     rune = Rune.ReplacementChar;

@@ -23,17 +23,17 @@ public readonly struct Response
     public readonly float H;
     /// <summary>Whether the pointer hovered the widget this frame.</summary>
     public readonly bool Hovered;
-    /// <summary>Whether the widget is actively pressed this frame.</summary>
+    /// <summary>Whether the primary pointer button is held on this widget.</summary>
     public readonly bool Pressed;
-    /// <summary>Whether the widget completed a pointer click this frame.</summary>
+    /// <summary>Whether the primary pointer completed a click. For commands, use <see cref="Activated"/>.</summary>
     public readonly bool Clicked;
     /// <summary>Whether the widget has keyboard focus.</summary>
     public readonly bool Focused;
-    /// <summary>Whether the widget changed its bound value this frame.</summary>
+    /// <summary>Whether the widget changed its value or state, or requested a new selection.</summary>
     public readonly bool Changed;
-    /// <summary>Whether the widget submitted an edit or action this frame.</summary>
+    /// <summary>Whether the keyboard submitted an action or edit, for example Enter on a button or text field.</summary>
     public readonly bool Submitted;
-    /// <summary>Whether the widget cancelled an edit this frame.</summary>
+    /// <summary>Whether Escape cancelled an edit or dismissed this widget's popup.</summary>
     public readonly bool Cancelled;
     /// <summary>Whether the widget was disabled.</summary>
     public readonly bool Disabled;
@@ -45,7 +45,7 @@ public readonly struct Response
     public readonly bool Opened;
     /// <summary>Whether the widget closed this frame.</summary>
     public readonly bool Closed;
-    /// <summary>Whether the widget was activated by pointer or keyboard submission.</summary>
+    /// <summary>Whether <see cref="Clicked"/> or <see cref="Submitted"/> is true. Use this for buttons and commands.</summary>
     public bool Activated => Clicked || Submitted;
     /// <summary>Whether an open/collapsed state changed this frame.</summary>
     public bool OpenChanged => Opened || Closed;
@@ -166,16 +166,13 @@ public enum UiWidgetKind
     MenuItem,
     /// <summary>A combo box.</summary>
     ComboBox,
-    /// <summary>A floating-point slider.</summary>
+    /// <summary>A slider for either integer or floating-point values.</summary>
     Slider,
-    /// <summary>An integer slider.</summary>
-    SliderInt,
-    /// <summary>A floating-point drag field.</summary>
-    DragFloat,
-    /// <summary>An integer drag field.</summary>
-    DragInt,
+    // Keep the remaining numeric values stable. The old integer variants used 10 and 12.
+    /// <summary>A draggable integer or floating-point editor.</summary>
+    Drag = 11,
     /// <summary>A color picker bound to an RGBA color.</summary>
-    ColorPicker,
+    ColorPicker = 13,
     /// <summary>A compact color picker that opens an editor popup on hover.</summary>
     ColorPickerPopup,
     /// <summary>A collapsing header.</summary>
@@ -205,23 +202,23 @@ public enum UiWidgetKind
     /// <summary>A region that hosts docked windows.</summary>
     DockSpace,
     /// <summary>A popup container.</summary>
-    Popup
+    Popup,
+    /// <summary>A vertical list that draws only visible rows.</summary>
+    VirtualList
 }
 
 /// <summary>
-/// Immediate-mode GUI context. Layout scopes are opened with lambdas
-/// (Row / Column), widgets are methods that return a Response.
+/// Immediate-mode GUI context. Use scoped layouts and inspect each widget's
+/// <see cref="Response"/> to handle interactions in the current frame.
 /// </summary>
 /// <remarks>
 /// Application code redraws the UI every frame from application-owned state.
 /// Vellum keeps internal widget state, such as focus, scrolling, active text
 /// edits, selected tabs, and window positions, by stable widget identity.
-/// Visible widgets derive identity from their label and current ID scope.
-/// Repeated rows should use <see cref="Id(int)"/>, <see cref="Id(long)"/>,
-/// <see cref="Id(ulong)"/>, <see cref="Id(Guid)"/>, or a string ID scope.
-/// Widgets with duplicate visible labels can use their <c>id:</c> parameter.
-/// Unlabelled containers such as popups, tab bars, and scroll areas take an
-/// explicit <see cref="UiId"/>.
+/// Widgets with captions derive identity from their label and current ID scope.
+/// Use <see cref="Id(UiId)"/> for repeated rows and <c>id:</c> for dynamic labels.
+/// Widgets without captions, including text editors and combo boxes, take an
+/// explicit <see cref="UiId"/> as their first argument.
 /// </remarks>
 public sealed partial class Ui : IDisposable
 {
@@ -332,7 +329,11 @@ public sealed partial class Ui : IDisposable
     private readonly IRenderer _renderer;
     private readonly Painter _framePainter = new();
     private Painter _painter;
-    private readonly Dictionary<(UiFont font, float size, float rasterScale, bool lcd), GlyphAtlas> _atlases = new();
+    private readonly record struct AtlasKey(UiFont Font, float Size, float Scale, bool Lcd);
+    private const int MaxCachedAtlases = 16;
+    private const int AtlasRetentionFrames = 120;
+    private readonly Dictionary<AtlasKey, GlyphAtlas> _atlases = new();
+    private readonly List<int> _retiredAtlasTextures = new();
     private TrueTypeFont? _cachedSingleFontSource;
     private UiFont? _cachedSingleFont;
     private readonly Dictionary<int, WidgetStateEntry> _widgetStates = new();
@@ -461,83 +462,7 @@ public sealed partial class Ui : IDisposable
     // Frame lifecycle — ergonomic lambda wrapper plus explicit Begin/End
     // -------------------------------------------------------------------------
 
-    /// <summary>Runs a complete scale-1 UI frame using simple left-button mouse input.</summary>
-    public void Frame(int viewportWidth, int viewportHeight, Vector2 mousePos, bool mouseDown, Action<Ui> content)
-        => Frame(new RenderFrameInfo(viewportWidth, viewportHeight), mousePos, mouseDown, content);
-
-    /// <summary>Runs a complete UI frame using explicit frame scale and simple left-button mouse input.</summary>
-    public void Frame(RenderFrameInfo frame, Vector2 mousePos, bool mouseDown, Action<Ui> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        BeginFrame(frame, mousePos, mouseDown);
-        try { content(this); }
-        finally { EndFrame(); }
-    }
-
-    /// <inheritdoc cref="Frame(int, int, Vector2, bool, Action{Ui})" />
-    public void Frame<TState>(int viewportWidth, int viewportHeight, Vector2 mousePos, bool mouseDown, TState state, Action<Ui, TState> content)
-        => Frame(new RenderFrameInfo(viewportWidth, viewportHeight), mousePos, mouseDown, state, content);
-
-    /// <inheritdoc cref="Frame(RenderFrameInfo, Vector2, bool, Action{Ui})" />
-    public void Frame<TState>(RenderFrameInfo frame, Vector2 mousePos, bool mouseDown, TState state, Action<Ui, TState> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        BeginFrame(frame, mousePos, mouseDown);
-        try { content(this, state); }
-        finally { EndFrame(); }
-    }
-
-    /// <summary>Runs a complete scale-1 UI frame using a full input snapshot.</summary>
-    public void Frame(
-        int viewportWidth,
-        int viewportHeight,
-        Vector2 mousePos,
-        bool mouseDown,
-        UiInputState input,
-        Action<Ui> content)
-        => Frame(new RenderFrameInfo(viewportWidth, viewportHeight), mousePos, mouseDown, input, content);
-
-    /// <summary>Runs a complete UI frame using explicit frame scale and a full input snapshot.</summary>
-    public void Frame(
-        RenderFrameInfo frame,
-        Vector2 mousePos,
-        bool mouseDown,
-        UiInputState input,
-        Action<Ui> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        BeginFrame(frame, mousePos, mouseDown, input);
-        try { content(this); }
-        finally { EndFrame(); }
-    }
-
-    /// <inheritdoc cref="Frame(int, int, Vector2, bool, UiInputState, Action{Ui})" />
-    public void Frame<TState>(
-        int viewportWidth,
-        int viewportHeight,
-        Vector2 mousePos,
-        bool mouseDown,
-        UiInputState input,
-        TState state,
-        Action<Ui, TState> content)
-        => Frame(new RenderFrameInfo(viewportWidth, viewportHeight), mousePos, mouseDown, input, state, content);
-
-    /// <inheritdoc cref="Frame(RenderFrameInfo, Vector2, bool, UiInputState, Action{Ui})" />
-    public void Frame<TState>(
-        RenderFrameInfo frame,
-        Vector2 mousePos,
-        bool mouseDown,
-        UiInputState input,
-        TState state,
-        Action<Ui, TState> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        BeginFrame(frame, mousePos, mouseDown, input);
-        try { content(this, state); }
-        finally { EndFrame(); }
-    }
-
-    /// <summary>Runs a complete scale-1 UI frame, deriving left-button state from <paramref name="input"/>.</summary>
+    /// <summary>Runs a scale-1 frame with a single input snapshot. Pass <c>default</c> for no input.</summary>
     public void Frame(
         int viewportWidth,
         int viewportHeight,
@@ -546,7 +471,7 @@ public sealed partial class Ui : IDisposable
         Action<Ui> content)
         => Frame(new RenderFrameInfo(viewportWidth, viewportHeight), mousePos, input, content);
 
-    /// <summary>Runs a complete UI frame, deriving left-button state from <paramref name="input"/>.</summary>
+    /// <summary>Runs a frame with explicit logical and framebuffer dimensions and a single input snapshot.</summary>
     public void Frame(
         RenderFrameInfo frame,
         Vector2 mousePos,
@@ -583,20 +508,12 @@ public sealed partial class Ui : IDisposable
         finally { EndFrame(); }
     }
 
-    /// <summary>Begins a scale-1 frame using simple left-button mouse input.</summary>
-    public void BeginFrame(int viewportWidth, int viewportHeight, Vector2 mousePos, bool mouseDown)
-        => BeginFrame(new RenderFrameInfo(viewportWidth, viewportHeight), mousePos, mouseDown, default);
+    /// <summary>Begins a scale-1 frame. Call <see cref="EndFrame"/> in a finally block.</summary>
+    public void BeginFrame(int viewportWidth, int viewportHeight, Vector2 mousePos, UiInputState input)
+        => BeginFrame(new RenderFrameInfo(viewportWidth, viewportHeight), mousePos, input);
 
-    /// <summary>Begins a frame using explicit frame scale and simple left-button mouse input.</summary>
-    public void BeginFrame(RenderFrameInfo frame, Vector2 mousePos, bool mouseDown)
-        => BeginFrame(frame, mousePos, mouseDown, default);
-
-    /// <summary>Begins a scale-1 frame using a full input snapshot.</summary>
-    public void BeginFrame(int viewportWidth, int viewportHeight, Vector2 mousePos, bool mouseDown, UiInputState input)
-        => BeginFrame(new RenderFrameInfo(viewportWidth, viewportHeight), mousePos, mouseDown, input);
-
-    /// <summary>Begins a frame using explicit frame scale and a full input snapshot.</summary>
-    public void BeginFrame(RenderFrameInfo frame, Vector2 mousePos, bool mouseDown, UiInputState input)
+    /// <summary>Begins a frame with explicit dimensions. Call <see cref="EndFrame"/> in a finally block.</summary>
+    public void BeginFrame(RenderFrameInfo frame, Vector2 mousePos, UiInputState input)
     {
         ThrowIfDisposed();
         _cpuFrameStartTimestamp = Stopwatch.GetTimestamp();
@@ -612,7 +529,7 @@ public sealed partial class Ui : IDisposable
         _mouseDelta = _hasMouseFrame ? _mouse - _mousePrev : Vector2.Zero;
         _hasMouseFrame = true;
         _input = input;
-        UpdateMouseButtons(mouseDown);
+        UpdateMouseButtons();
 
         _idStack.Clear();
         _disabledDepth = 0;
@@ -654,14 +571,6 @@ public sealed partial class Ui : IDisposable
         _painter.Clear();
     }
 
-    /// <summary>Begins a scale-1 frame, deriving left-button state from <paramref name="input"/>.</summary>
-    public void BeginFrame(int viewportWidth, int viewportHeight, Vector2 mousePos, UiInputState input)
-        => BeginFrame(new RenderFrameInfo(viewportWidth, viewportHeight), mousePos, input.IsMouseDown(UiMouseButton.Left), input);
-
-    /// <summary>Begins a frame, deriving left-button state from <paramref name="input"/>.</summary>
-    public void BeginFrame(RenderFrameInfo frame, Vector2 mousePos, UiInputState input)
-        => BeginFrame(frame, mousePos, input.IsMouseDown(UiMouseButton.Left), input);
-
     /// <summary>Finishes the current frame and submits its render list to the renderer.</summary>
     public void EndFrame()
     {
@@ -683,9 +592,62 @@ public sealed partial class Ui : IDisposable
         CleanupRetainedWidgetState();
         Platform.SetCursor(_requestedCursor);
         if (!IsMouseDown(UiMouseButton.Left)) _activeId = 0;
-        LastCpuFrameMs = Stopwatch.GetElapsedTime(_cpuFrameStartTimestamp).TotalMilliseconds;
-        _renderer.Render(_framePainter.RenderList);
-        _renderer.EndFrame();
+        try
+        {
+            foreach (var atlas in _atlases.Values)
+                atlas.Upload(_renderer, _retiredAtlasTextures);
+            _framePainter.ResolveGlyphTextures();
+            LastCpuFrameMs = Stopwatch.GetElapsedTime(_cpuFrameStartTimestamp).TotalMilliseconds;
+            _renderer.Render(_framePainter.RenderList);
+            _renderer.EndFrame();
+        }
+        finally
+        {
+            ReleaseRetiredAtlasTextures();
+            TrimAtlasCache();
+        }
+    }
+
+    private void TrimAtlasCache()
+    {
+        bool removed = false;
+        foreach (var (key, atlas) in _atlases)
+        {
+            if (_frameIndex - atlas.LastUsedFrame <= AtlasRetentionFrames) continue;
+            atlas.Destroy(_renderer);
+            _atlases.Remove(key);
+            removed = true;
+        }
+
+        // Never evict an atlas from the current frame. The working set can
+        // legitimately exceed the idle cache budget on a font-heavy screen.
+        while (_atlases.Count > MaxCachedAtlases)
+        {
+            AtlasKey oldest = default;
+            int lastUsed = _frameIndex;
+            foreach (var (key, atlas) in _atlases)
+            {
+                if (atlas.LastUsedFrame >= lastUsed) continue;
+                oldest = key;
+                lastUsed = atlas.LastUsedFrame;
+            }
+
+            if (!_atlases.Remove(oldest, out var stale)) break;
+            stale.Destroy(_renderer);
+            removed = true;
+        }
+
+        if (!removed) return;
+        foreach (var key in _textLayoutCache.Keys)
+            if (key.Atlas.TextureId < 0)
+                _textLayoutCache.Remove(key);
+    }
+
+    private void ReleaseRetiredAtlasTextures()
+    {
+        foreach (int textureId in _retiredAtlasTextures)
+            _renderer.DestroyTexture(textureId);
+        _retiredAtlasTextures.Clear();
     }
 
     /// <summary>Releases Vellum-owned textures and clears retained widget state.</summary>
@@ -693,10 +655,13 @@ public sealed partial class Ui : IDisposable
     {
         if (_disposed) return;
 
+        ReleaseRetiredAtlasTextures();
         foreach (var atlas in _atlases.Values)
             atlas.Destroy(_renderer);
 
         _atlases.Clear();
+        _textLayoutCache.Clear();
+        _textLayoutCacheCandidates.Clear();
         _widgetStates.Clear();
         _popupRequestsByDepth.Clear();
         _openPopupIds.Clear();
@@ -973,6 +938,8 @@ public sealed partial class Ui : IDisposable
         }
     }
 
+    private float ResolveWidth(float? width) => MathF.Max(0, width ?? AvailableWidth);
+
     private float GetAvailableWidth(in LayoutScope scope)
     {
         float width = scope.HasWidthConstraint
@@ -1043,10 +1010,6 @@ public sealed partial class Ui : IDisposable
 
     private int CurrentIdSeed => _idStack.Count > 0 ? _idStack.Peek() : unchecked((int)0x9e3779b1);
 
-    private int MakeId(ReadOnlySpan<char> label) => HashMix(CurrentIdSeed, UiId.HashString(label));
-
-    private int MakeId(UiId id) => HashMix(CurrentIdSeed, id.Hash);
-
     private static bool HasSpecifiedId(UiId? id) => id.HasValue && id.Value.IsSpecified;
 
     private static UiId RequireSpecifiedId(UiId id, string parameterName)
@@ -1066,157 +1029,37 @@ public sealed partial class Ui : IDisposable
     private int MakeWidgetId(UiWidgetKind kind, UiId id)
         => HashMix(HashMix(CurrentIdSeed, UiId.HashInt((int)kind)), id.Hash);
 
-    private int MakePopupId(ReadOnlySpan<char> id) => MakeWidgetId(UiWidgetKind.Popup, id);
-
     private int MakePopupId(UiId id) => MakeWidgetId(UiWidgetKind.Popup, RequireSpecifiedId(id, nameof(id)));
-
-    private int MakeId(int value) => HashMix(CurrentIdSeed, UiId.HashInt(value));
-
-    private int MakeId(long value) => HashMix(CurrentIdSeed, UiId.HashLong(value));
-
-    private int MakeId(ulong value) => HashMix(CurrentIdSeed, UiId.HashLong(unchecked((long)value)));
-
-    private int MakeId(Guid value) => HashMix(CurrentIdSeed, UiId.HashGuid(value));
 
     private static int MakeChildId(int parentId, ReadOnlySpan<char> child) => HashMix(parentId, UiId.HashString(child));
 
     private static int HashMix(int a, int b) => (int)((uint)a * 2654435761u ^ (uint)b);
 
-    private void EnterIdScope(ReadOnlySpan<char> name) => _idStack.Push(MakeId(name));
-
-    private void EnterIdScope(UiId id) => _idStack.Push(MakeId(id));
-
-    private void EnterIdScope(int value) => _idStack.Push(MakeId(value));
-
-    private void EnterIdScope(long value) => _idStack.Push(MakeId(value));
-
-    private void EnterIdScope(ulong value) => _idStack.Push(MakeId(value));
-
-    private void EnterIdScope(Guid value) => _idStack.Push(MakeId(value));
+    private void EnterIdScope(UiId id) => _idStack.Push(HashMix(CurrentIdSeed, id.Hash));
 
     private void ExitIdScope() => _idStack.Pop();
 
-    /// <summary>Runs a nested id scope until disposed.</summary>
-    public IdScopeHandle Id(string name) => Id(name.AsSpan());
-
-    /// <summary>Runs a nested id scope until disposed.</summary>
-    public IdScopeHandle Id(ReadOnlySpan<char> name)
+    /// <summary>Scopes widget identity to a stable key until the handle is disposed.</summary>
+    /// <remarks>Use <c>using (ui.Id(item.Id))</c> around the widgets for each item in a collection.</remarks>
+    public IdScopeHandle Id(UiId id)
     {
-        EnterIdScope(name);
+        EnterIdScope(RequireSpecifiedId(id, nameof(id)));
         return new IdScopeHandle(this);
     }
 
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id(string name, Action<Ui> content) => Id(name.AsSpan(), content);
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id(ReadOnlySpan<char> name, Action<Ui> content)
+    /// <summary>Runs content inside a nested ID scope.</summary>
+    public void Id(UiId id, Action<Ui> content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        using (Id(name))
+        using (Id(id))
             content(this);
     }
 
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id<TState>(string name, TState state, Action<Ui, TState> content) => Id(name.AsSpan(), state, content);
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id<TState>(ReadOnlySpan<char> name, TState state, Action<Ui, TState> content)
+    /// <summary>Runs content with explicit state inside a nested ID scope.</summary>
+    public void Id<TState>(UiId id, TState state, Action<Ui, TState> content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        using (Id(name))
-            content(this, state);
-    }
-
-    /// <summary>Runs a nested id scope until disposed.</summary>
-    public IdScopeHandle Id(int value)
-    {
-        EnterIdScope(value);
-        return new IdScopeHandle(this);
-    }
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id(int value, Action<Ui> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        using (Id(value))
-            content(this);
-    }
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id<TState>(int value, TState state, Action<Ui, TState> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        using (Id(value))
-            content(this, state);
-    }
-
-    /// <summary>Runs a nested id scope until disposed.</summary>
-    public IdScopeHandle Id(long value)
-    {
-        EnterIdScope(value);
-        return new IdScopeHandle(this);
-    }
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id(long value, Action<Ui> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        using (Id(value))
-            content(this);
-    }
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id<TState>(long value, TState state, Action<Ui, TState> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        using (Id(value))
-            content(this, state);
-    }
-
-    /// <summary>Runs a nested id scope until disposed.</summary>
-    public IdScopeHandle Id(ulong value)
-    {
-        EnterIdScope(value);
-        return new IdScopeHandle(this);
-    }
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id(ulong value, Action<Ui> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        using (Id(value))
-            content(this);
-    }
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id<TState>(ulong value, TState state, Action<Ui, TState> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        using (Id(value))
-            content(this, state);
-    }
-
-    /// <summary>Runs a nested id scope until disposed.</summary>
-    public IdScopeHandle Id(Guid value)
-    {
-        EnterIdScope(value);
-        return new IdScopeHandle(this);
-    }
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id(Guid value, Action<Ui> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        using (Id(value))
-            content(this);
-    }
-
-    /// <summary>Runs content inside a nested id scope.</summary>
-    public void Id<TState>(Guid value, TState state, Action<Ui, TState> content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        using (Id(value))
+        using (Id(id))
             content(this, state);
     }
 
@@ -1282,6 +1125,9 @@ public sealed partial class Ui : IDisposable
         _widgetStates[id] = new WidgetStateEntry { State = created, LastSeenFrame = _frameIndex };
         return created;
     }
+
+    private bool IsActivationKeyPressed(bool focused)
+        => focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space));
 
     private bool RegisterFocusable(int id, bool enabled)
     {
@@ -1372,7 +1218,7 @@ public sealed partial class Ui : IDisposable
             _focusedId = 0;
     }
 
-    private void UpdateMouseButtons(bool legacyPrimaryDown)
+    private void UpdateMouseButtons()
     {
         for (int i = 0; i < _mouseButtonsPressed.Length; i++)
         {
@@ -1385,9 +1231,7 @@ public sealed partial class Ui : IDisposable
         {
             var button = (UiMouseButton)i;
             bool wasDown = _mouseButtonsDown[i];
-            bool isDown = _input.DownMouseButtons != null
-                ? _input.IsMouseDown(button)
-                : button == UiMouseButton.Left && legacyPrimaryDown;
+            bool isDown = _input.IsMouseDown(button);
 
             _mouseButtonsPressed[i] = isDown && !wasDown;
             _mouseButtonsReleased[i] = !isDown && wasDown;
@@ -1582,7 +1426,6 @@ public sealed partial class Ui : IDisposable
     {
         public readonly string Text;
         public readonly GlyphAtlas Atlas;
-        public readonly int AtlasVersion;
         public readonly float Size;
         public readonly bool HasMaxWidth;
         public readonly float MaxWidth;
@@ -1594,7 +1437,6 @@ public sealed partial class Ui : IDisposable
         public TextLayoutCacheKey(
             string text,
             GlyphAtlas atlas,
-            int atlasVersion,
             float size,
             float? maxWidth,
             TextWrapMode wrap,
@@ -1604,7 +1446,6 @@ public sealed partial class Ui : IDisposable
         {
             Text = text;
             Atlas = atlas;
-            AtlasVersion = atlasVersion;
             Size = size;
             HasMaxWidth = maxWidth.HasValue;
             MaxWidth = maxWidth.GetValueOrDefault();
@@ -1622,7 +1463,6 @@ public sealed partial class Ui : IDisposable
         public bool Equals(TextLayoutCacheKey x, TextLayoutCacheKey y)
             => ReferenceEquals(x.Text, y.Text) &&
                ReferenceEquals(x.Atlas, y.Atlas) &&
-               x.AtlasVersion == y.AtlasVersion &&
                x.Size.Equals(y.Size) &&
                x.HasMaxWidth == y.HasMaxWidth &&
                x.MaxWidth.Equals(y.MaxWidth) &&
@@ -1636,7 +1476,6 @@ public sealed partial class Ui : IDisposable
             var hash = new HashCode();
             hash.Add(RuntimeHelpers.GetHashCode(obj.Text));
             hash.Add(RuntimeHelpers.GetHashCode(obj.Atlas));
-            hash.Add(obj.AtlasVersion);
             hash.Add(obj.Size);
             hash.Add(obj.HasMaxWidth);
             hash.Add(obj.MaxWidth);
@@ -1705,14 +1544,19 @@ public sealed partial class Ui : IDisposable
         var font = ResolvedFont;
         bool useLcd = Lcd && Theme.UseLcdText;
         float rasterScale = MathF.Max(1f, TextRasterScale);
-        var key = (font, size, rasterScale, useLcd);
+        // Rounding physical window dimensions causes tiny scale changes while
+        // resizing. Keep manual scales exact and bucket only the automatic key.
+        if (AutoTextRasterScale)
+            rasterScale = MathF.Round(rasterScale * 64f) / 64f;
+        var key = new AtlasKey(font, size, rasterScale, useLcd);
         if (!_atlases.TryGetValue(key, out var atlas))
         {
             atlas = new GlyphAtlas(font, size, rasterScale, useLcd);
-            atlas.Build(_renderer, Enumerable.Range(32, 95));
+            atlas.EnsureGlyphs(Enumerable.Range(32, 95));
             _atlases[key] = atlas;
         }
 
+        atlas.LastUsedFrame = _frameIndex;
         return atlas;
     }
 
@@ -1727,17 +1571,13 @@ public sealed partial class Ui : IDisposable
         var atlas = GetAtlas(size);
         string ellipsisText = overflow == TextOverflowMode.Ellipsis ? GetEllipsisText() : "...";
 
-        var key = new TextLayoutCacheKey(text, atlas, atlas.Version, size, maxWidth, wrap, overflow, maxLines, ellipsisText);
+        var key = new TextLayoutCacheKey(text, atlas, size, maxWidth, wrap, overflow, maxLines, ellipsisText);
         if (_textLayoutCache.TryGetValue(key, out var cached))
             return cached.ToResult(atlas);
 
-        atlas.EnsureGlyphsForText(_renderer, text);
+        atlas.EnsureGlyphsForText(text);
         if (overflow == TextOverflowMode.Ellipsis)
-            atlas.EnsureGlyphsForText(_renderer, ellipsisText);
-
-        key = new TextLayoutCacheKey(text, atlas, atlas.Version, size, maxWidth, wrap, overflow, maxLines, ellipsisText);
-        if (_textLayoutCache.TryGetValue(key, out cached))
-            return cached.ToResult(atlas);
+            atlas.EnsureGlyphsForText(ellipsisText);
 
         var layout = TextLayout.Layout(_textScratch, text, atlas, maxWidth, wrap, overflow, maxLines, ellipsisText);
         bool mayCache = _textLayoutCacheCandidates.TryGetValue(text, out int firstSeenFrame) && firstSeenFrame != _frameIndex;
@@ -1760,11 +1600,11 @@ public sealed partial class Ui : IDisposable
         return layout;
     }
 
-    private TextLineMetrics MeasureTextLine(string text, float size)
+    private TextLayoutResult LayoutEditableLine(string text, float size, out TextLineMetrics metrics)
     {
         var atlas = GetAtlas(size);
-        atlas.EnsureGlyphsForText(_renderer, text);
-        return TextLayout.MeasureSingleLine(_textScratch, text, atlas);
+        atlas.EnsureGlyphsForText(text);
+        return TextLayout.LayoutEditableLine(_textScratch, text, atlas, out metrics);
     }
 
     private string GetEllipsisText()
@@ -1795,9 +1635,8 @@ public sealed partial class Ui : IDisposable
             layout.Glyphs,
             x,
             y,
-            layout.Atlas.TextureId,
+            layout.Atlas,
             color,
-            layout.Atlas.IsLcd,
             MathF.Max(1f, TextRasterScale));
 
         if (layout.ClipWidth.HasValue)

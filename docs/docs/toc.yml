@@ -9,6 +9,10 @@
   items:
     - name: API Style
       href: guides/api-style.md
+    - name: Migration Guide
+      href: guides/migration.md
+    - name: API Boundaries
+      href: guides/api-boundaries.md
     - name: Text and Fonts
       href: guides/text-and-fonts.md
     - name: Backend Implementation

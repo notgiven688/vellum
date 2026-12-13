@@ -39,7 +39,9 @@ Used by today: `Id(...)`, `Row()` / `Column()` / `FixedWidth()` / `MaxWidth()` (
 ui.Window("Inspector", state, 320f, w =>
 {
     w.Label("Position");
-    w.Vec3Field(ref pos);
+    w.Drag("X", ref pos.X);
+    w.Drag("Y", ref pos.Y);
+    w.Drag("Z", ref pos.Z);
 });
 
 ui.Panel(p =>
@@ -138,7 +140,7 @@ ui.Window("Items", state, 320f, w =>
             {
                 using (row.Row())
                 {
-                    row.TextField("Name", ref item.Name);
+                    row.TextField("Name", ref item.Name, width: 180);
                     row.Button("Delete");
                 }
             });

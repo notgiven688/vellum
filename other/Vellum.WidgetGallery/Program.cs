@@ -52,7 +52,7 @@ internal static class Program
     {
         using var renderer = new SoftwareRenderer(example.Width, example.Height, galleryTheme.Theme.SurfaceBg);
         var context = new WidgetExampleContext(renderer);
-        var ui = new Ui(renderer)
+        using var ui = new Ui(renderer)
         {
             Theme = galleryTheme.Theme,
             Font = UiFonts.DefaultSans,

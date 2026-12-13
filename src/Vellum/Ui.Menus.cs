@@ -204,7 +204,7 @@ public sealed partial class Ui
         bool menuRootActive = topLevel && IsRootMenuPopupActive();
         MenuState? menuState = popupOpen ? GetState<MenuState>(widgetId) : null;
 
-        bool focused = RegisterFocusable(widgetId, enabled);
+        bool focused = RegisterPopupAnchor(widgetId, popupWidgetId, enabled);
         bool hover = enabled && (menuRootActive
             ? PointInMenuAnchor(x, y, resolvedWidth, resolvedHeight)
             : PointIn(x, y, resolvedWidth, resolvedHeight));
@@ -220,17 +220,15 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         bool openedThisFrame = false;
-        bool closedThisFrame = false;
         bool popupTransitionHovered = popupOpen && IsMenuPopupBridgeHovered(x, y, resolvedWidth, resolvedHeight, popupWidgetId);
         bool popupPathHovered = popupOpen && IsPopupHierarchyHoveredOrBridged(popupWidgetId);
         double nowSeconds = GetMenuTimeSeconds();
 
         bool allowHoverOpen = !topLevel || menuRootActive || openOnHover;
-        if (enabled && !popupOpen && hover && allowHoverOpen)
+        if (enabled && !popupOpen && hover && allowHoverOpen && !clicked && !submitted)
         {
             OpenPopupById(popupWidgetId);
             popupOpen = true;
@@ -240,13 +238,12 @@ public sealed partial class Ui
             popupPathHovered = false;
         }
 
-        if (clicked)
+        if (clicked || submitted)
         {
             if (popupOpen)
             {
                 ClosePopupById(popupWidgetId);
                 popupOpen = false;
-                closedThisFrame = true;
             }
             else
             {
@@ -257,11 +254,11 @@ public sealed partial class Ui
             }
         }
 
-        if (enabled && focused && popupOpen && _input.IsPressed(UiKey.Escape))
+        bool cancelled = focused && popupOpen && _input.IsPressed(UiKey.Escape);
+        if (cancelled)
         {
             ClosePopupById(popupWidgetId);
             popupOpen = false;
-            closedThisFrame = true;
         }
 
         bool popupHoverPathActive = popupOpen && (hover || popupTransitionHovered || popupPathHovered);
@@ -292,7 +289,6 @@ public sealed partial class Ui
         {
             ClosePopupById(popupWidgetId);
             popupOpen = false;
-            closedThisFrame = true;
         }
 
         if (!sidePopup)
@@ -342,7 +338,7 @@ public sealed partial class Ui
                 float popupAnchorX = ResolveMenuPopupAnchorX(!sidePopup, x, resolvedWidth, resolvedPopupWidth);
                 float popupAnchorY = sidePopup ? y : y + resolvedHeight;
 
-                Popup(popupWidgetId, popupAnchorX, popupAnchorY, resolvedPopupWidth, maxPopupHeight, state, content, enabled, zeroItemSpacing: true);
+                popupOpen = Popup(popupWidgetId, popupAnchorX, popupAnchorY, resolvedPopupWidth, maxPopupHeight, state, content, enabled, zeroItemSpacing: true);
             }
         }
 
@@ -355,9 +351,11 @@ public sealed partial class Ui
             pressed,
             clicked,
             focused: focused,
+            submitted: submitted,
+            cancelled: cancelled,
             disabled: !enabled,
-            opened: openedThisFrame,
-            closed: closedThisFrame);
+            opened: openedThisFrame && popupOpen,
+            closed: !popupOpen && _popupRectsPrev.ContainsKey(popupWidgetId));
     }
 
     /// <summary>Draws a separator inside a menu or menu popup.</summary>

@@ -39,7 +39,7 @@ public sealed partial class Ui
 
     private sealed class ValueDisplayState
     {
-        public float Value;
+        public double Value;
         public string? Label;
         public string? Format;
         public bool HasValue;
@@ -260,34 +260,34 @@ public sealed partial class Ui
         popupState.ScrollY = Math.Clamp(nextScroll, 0, maxScroll);
     }
 
-    private static float NormalizeSliderValue(float value, float min, float max)
+    private static float NormalizeSliderValue(double value, double min, double max)
     {
         if (max <= min) return 0;
-        return Math.Clamp((value - min) / (max - min), 0, 1);
+        return (float)Math.Clamp((value - min) / (max - min), 0, 1);
     }
 
-    private static float SnapSliderValue(float value, float min, float max, float? step)
+    private static double SnapSliderValue(double value, double min, double max, double? step)
     {
-        float clamped = Math.Clamp(value, min, max);
+        double clamped = Math.Clamp(value, min, max);
         if (!step.HasValue || step.Value <= 0)
             return clamped;
 
-        float steps = MathF.Round((clamped - min) / step.Value);
+        double steps = Math.Round((clamped - min) / step.Value);
         return Math.Clamp(min + steps * step.Value, min, max);
     }
 
-    private float ResolveSliderKeyboardStep(float min, float max, float? step)
+    private double ResolveSliderKeyboardStep(double min, double max, double? step)
     {
         if (step.HasValue && step.Value > 0)
             return step.Value;
         if (Theme.SliderKeyboardStep > 0)
             return Theme.SliderKeyboardStep;
 
-        float range = MathF.Abs(max - min);
+        double range = Math.Abs(max - min);
         return range <= 0 ? 0 : range / 100f;
     }
 
-    private static float SliderValueFromMouse(float mouseX, float x, float width, float blockWidth, float min, float max, float? step)
+    private static double SliderValueFromMouse(float mouseX, float x, float width, float blockWidth, double min, double max, double? step)
     {
         if (max <= min)
             return min;
@@ -296,22 +296,23 @@ public sealed partial class Ui
         float t = travel > 0
             ? Math.Clamp((mouseX - x - blockWidth * 0.5f) / travel, 0, 1)
             : 0;
-        float value = min + (max - min) * t;
+        double value = min + (max - min) * t;
         return SnapSliderValue(value, min, max, step);
     }
 
     private static string BuildValueDisplay(string? label, string valueText)
         => string.IsNullOrWhiteSpace(label) ? valueText : $"{label} ({valueText})";
 
-    private string GetValueDisplayText(int widgetId, string label, float value, string format)
+    private string GetValueDisplayText<T>(int widgetId, string label, T value, string format) where T : struct, INumber<T>
     {
+        double numericValue = double.CreateChecked(value);
         var state = GetState<ValueDisplayState>(MakeChildId(widgetId, "display"));
         if (!state.HasValue ||
-            state.Value != value ||
+            state.Value != numericValue ||
             !string.Equals(state.Label, label, StringComparison.Ordinal) ||
             !string.Equals(state.Format, format, StringComparison.Ordinal))
         {
-            state.Value = value;
+            state.Value = numericValue;
             state.Label = label;
             state.Format = format;
             state.HasValue = true;
@@ -1114,7 +1115,7 @@ public sealed partial class Ui
 
     /// <summary>Draws a draggable vertical splitter for horizontal pane layouts.</summary>
     public Response Splitter(
-        string id,
+        UiId id,
         ref float beforeSize,
         float min = 0f,
         float max = float.PositiveInfinity,
@@ -1125,9 +1126,10 @@ public sealed partial class Ui
     {
         enabled = ResolveEnabled(enabled);
         if (max < min) (min, max) = (max, min);
+        float original = beforeSize;
         beforeSize = Math.Clamp(beforeSize, min, max);
 
-        int widgetId = MakeWidgetId(UiWidgetKind.Splitter, id.AsSpan());
+        int widgetId = MakeWidgetId(UiWidgetKind.Splitter, RequireSpecifiedId(id, nameof(id)));
         float w = MathF.Max(1f, thickness);
         float h = MathF.Max(1f, height ?? (DefaultFontSize + 6f));
         var (x, y) = Place(w, h);
@@ -1147,14 +1149,12 @@ public sealed partial class Ui
         if (enabled && (hover || pressed))
             RequestCursor(UiCursor.ResizeEW);
 
-        bool changed = false;
-        if (enabled && pressed && _mouseDelta.X != 0)
+        if (pressed && !IsMousePressed(UiMouseButton.Left) && _mouseDelta.X != 0)
         {
             float next = Math.Clamp(beforeSize + _mouseDelta.X, min, max);
             if (MathF.Abs(next - beforeSize) > 0.01f)
             {
                 beforeSize = next;
-                changed = true;
             }
         }
 
@@ -1170,7 +1170,6 @@ public sealed partial class Ui
             if (MathF.Abs(next - beforeSize) > 0.01f)
             {
                 beforeSize = next;
-                changed = true;
             }
         }
 
@@ -1195,7 +1194,7 @@ public sealed partial class Ui
             pressed,
             false,
             focused: focused,
-            changed: changed,
+            changed: !beforeSize.Equals(original),
             disabled: !enabled);
     }
 
@@ -1558,8 +1557,7 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         var visuals = GetButtonVisuals(enabled, hover, pressed, focused);
         DrawFrameRect(x, y, w, h, visuals.Fill, visuals.Border);
@@ -1567,7 +1565,7 @@ public sealed partial class Ui
         DrawTextLayout(layout, textX, y + pad.Top, visuals.Foreground);
 
         Advance(w, h);
-        return new Response(x, y, w, h, hover, pressed, clicked, focused: focused, disabled: !enabled);
+        return new Response(x, y, w, h, hover, pressed, clicked, focused: focused, submitted: submitted, disabled: !enabled);
     }
 
     /// <summary>Draws a checkbox bound to a boolean value.</summary>
@@ -1600,11 +1598,10 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         bool changed = false;
-        if (clicked)
+        if (clicked || submitted)
         {
             value = !value;
             changed = true;
@@ -1645,7 +1642,7 @@ public sealed partial class Ui
             hover,
             pressed,
             clicked,
-            focused: focused,
+            focused: focused, submitted: submitted,
             changed: changed,
             disabled: !enabled,
             toggled: changed);
@@ -1682,11 +1679,10 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         bool changed = false;
-        if (clicked)
+        if (clicked || submitted)
         {
             value = !value;
             changed = true;
@@ -1724,7 +1720,7 @@ public sealed partial class Ui
             hover,
             pressed,
             clicked,
-            focused: focused,
+            focused: focused, submitted: submitted,
             changed: changed,
             disabled: !enabled,
             toggled: changed);
@@ -1760,10 +1756,9 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
-        bool changed = clicked && !selected;
+        bool changed = (clicked || submitted) && !selected;
         bool currentSelected = selected || changed;
 
         var visuals = GetToggleVisuals(enabled, hover, pressed, currentSelected, focused);
@@ -1797,7 +1792,7 @@ public sealed partial class Ui
             hover,
             pressed,
             clicked,
-            focused: focused,
+            focused: focused, submitted: submitted,
             changed: changed,
             disabled: !enabled,
             toggled: changed);
@@ -1815,8 +1810,10 @@ public sealed partial class Ui
     }
 
     /// <summary>Draws a progress bar for a normalized value from 0 to 1.</summary>
-    public Response ProgressBar(float value, float width, float height = 22f, string? overlay = null, float? size = null)
+    /// <remarks>Width defaults to the remaining space in this layout.</remarks>
+    public Response ProgressBar(float value, float? width = null, float height = 22f, string? overlay = null, float? size = null)
     {
+        float resolvedWidth = ResolveWidth(width);
         float clampedValue = Math.Clamp(value, 0, 1);
         float overlaySize = size ?? MathF.Max(12f, DefaultFontSize * 0.78f);
         TextLayoutResult? overlayLayout = string.IsNullOrEmpty(overlay) ? null : LayoutText(overlay, overlaySize);
@@ -1824,14 +1821,14 @@ public sealed partial class Ui
         float minHeight = overlayLayout is null
             ? height
             : MathF.Max(height, overlayLayout.Value.Height + FrameBorderWidth * 2 + 6f);
-        var (x, y) = Place(width, minHeight);
+        var (x, y) = Place(resolvedWidth, minHeight);
 
-        DrawFrameRect(x, y, width, minHeight, Theme.ProgressBarBg, Theme.ProgressBarBorder);
+        DrawFrameRect(x, y, resolvedWidth, minHeight, Theme.ProgressBarBg, Theme.ProgressBarBorder);
 
         float innerX = x + FrameBorderWidth;
         float innerY = y + FrameBorderWidth;
         float innerH = MathF.Max(0, minHeight - FrameBorderWidth * 2);
-        float innerW = MathF.Max(0, width - FrameBorderWidth * 2);
+        float innerW = MathF.Max(0, resolvedWidth - FrameBorderWidth * 2);
         float fillW = innerW * clampedValue;
         if (fillW > 0)
         {
@@ -1841,21 +1838,22 @@ public sealed partial class Ui
 
         if (overlayLayout is not null)
         {
-            float textX = x + MathF.Max(0, (width - overlayLayout.Value.Width) * 0.5f);
+            float textX = x + MathF.Max(0, (resolvedWidth - overlayLayout.Value.Width) * 0.5f);
             float textY = y + MathF.Max(0, (minHeight - overlayLayout.Value.Height) * 0.5f);
             DrawTextLayout(overlayLayout.Value, textX, textY, Theme.TextPrimary);
         }
 
-        Advance(width, minHeight);
-        bool hover = PointIn(x, y, width, minHeight);
-        return new Response(x, y, width, minHeight, hover, false, false);
+        Advance(resolvedWidth, minHeight);
+        bool hover = PointIn(x, y, resolvedWidth, minHeight);
+        return new Response(x, y, resolvedWidth, minHeight, hover, false, false);
     }
 
     /// <summary>Draws a compact histogram.</summary>
-    public Response Histogram(ReadOnlySpan<float> values, float width, float height = 80f, string? overlay = null,
+    /// <remarks>Width defaults to the remaining space in this layout.</remarks>
+    public Response Histogram(ReadOnlySpan<float> values, float? width = null, float height = 80f, string? overlay = null,
         float? scaleMin = null, float? scaleMax = null, float? size = null)
     {
-        float resolvedWidth = MathF.Max(0, width);
+        float resolvedWidth = ResolveWidth(width);
         float resolvedHeight = MathF.Max(0, height);
         float overlaySize = size ?? MathF.Max(12f, DefaultFontSize * 0.78f);
         TextLayoutResult? overlayLayout = string.IsNullOrEmpty(overlay) ? null : LayoutText(overlay, overlaySize);
@@ -2084,8 +2082,7 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         var visuals = GetSelectableVisuals(enabled, hover, pressed, selected, focused);
         if (frameBorderWidth.HasValue && frameBorderWidth.Value <= 0f)
@@ -2105,7 +2102,7 @@ public sealed partial class Ui
         DrawTextLayout(layout, contentX, textY, visuals.Foreground);
 
         Advance(w, h);
-        return new Response(x, y, w, h, hover, pressed, clicked, focused: focused, changed: clicked, disabled: !enabled);
+        return new Response(x, y, w, h, hover, pressed, clicked, focused: focused, submitted: submitted, changed: (clicked || submitted) && !selected, disabled: !enabled);
     }
 
     /// <summary>Draws an activatable menu item row.</summary>
@@ -2167,8 +2164,7 @@ public sealed partial class Ui
 
         bool pressed2 = enabled && _activeId == widgetId2 && IsMouseDown(UiMouseButton.Left);
         bool clicked2 = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId2 && _hotId == widgetId2;
-        if (enabled && focused2 && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked2 = true;
+        bool submitted = IsActivationKeyPressed(focused2);
 
         var visuals2 = GetSelectableVisuals(enabled, hover2, pressed2, selected, focused2);
         _painter.DrawRect(x2, y2, resolvedWidth2, resolvedHeight2, visuals2.Fill, default, 0f, FrameRadius);
@@ -2195,24 +2191,25 @@ public sealed partial class Ui
         DrawTextLayout(displayLabelLayout, contentX2, textY2, GetMenuItemTextColor(enabled));
 
         Advance(resolvedWidth2, resolvedHeight2);
-        var response = new Response(x2, y2, resolvedWidth2, resolvedHeight2, hover2, pressed2, clicked2, focused: focused2, changed: clicked2, disabled: !enabled);
+        var response = new Response(x2, y2, resolvedWidth2, resolvedHeight2, hover2, pressed2, clicked2, focused: focused2, submitted: submitted, disabled: !enabled);
         if (closeOnActivate && response.Activated)
             CloseAllPopups();
 
         return response;
     }
 
-    /// <summary>Draws a menu item row that renders custom content when activated.</summary>
+    /// <summary>Draws a menu row with custom content and a required, non-visible ID.</summary>
     public Response MenuItem(
+        UiId id,
         Action<Ui> content,
         bool selected = false,
         float? width = null,
         float? size = null,
         bool enabled = true,
         bool closeOnActivate = false,
-        string? shortcut = null,
-        UiId? id = null)
+        string? shortcut = null)
         => MenuItem(
+            id,
             new UiActionState(content),
             static (ui, state) => state.Content(ui),
             selected,
@@ -2220,11 +2217,11 @@ public sealed partial class Ui
             size,
             enabled,
             closeOnActivate,
-            shortcut,
-            id);
+            shortcut);
 
-    /// <inheritdoc cref="MenuItem(Action{Ui}, bool, float?, float?, bool, bool, string?, UiId?)" />
+    /// <inheritdoc cref="MenuItem(UiId, Action{Ui}, bool, float?, float?, bool, bool, string?)" />
     public Response MenuItem<TState>(
+        UiId id,
         TState state,
         Action<Ui, TState> content,
         bool selected = false,
@@ -2232,15 +2229,12 @@ public sealed partial class Ui
         float? size = null,
         bool enabled = true,
         bool closeOnActivate = false,
-        string? shortcut = null,
-        UiId? id = null)
+        string? shortcut = null)
     {
         ArgumentNullException.ThrowIfNull(content);
-        if (!HasSpecifiedId(id))
-            throw new ArgumentException("Custom menu items require an id.", nameof(id));
 
         enabled = ResolveEnabled(enabled);
-        UiId resolvedId = id.GetValueOrDefault();
+        UiId resolvedId = RequireSpecifiedId(id, nameof(id));
         float s = size ?? DefaultFontSize;
         var pad = Theme.MenuItemPadding;
         int widgetId = MakeWidgetId(UiWidgetKind.MenuItem, resolvedId);
@@ -2275,8 +2269,7 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         var visuals = GetSelectableVisuals(enabled, hover, pressed, selected, focused);
         _painter.DrawRect(x, y, resolvedWidth, resolvedHeight, visuals.Fill, default, 0f, FrameRadius);
@@ -2316,7 +2309,7 @@ public sealed partial class Ui
         var response = new Response(
             x, y, resolvedWidth, resolvedHeight,
             hover, pressed, clicked,
-            focused: focused, changed: clicked, disabled: !enabled);
+            focused: focused, submitted: submitted, disabled: !enabled);
 
         if (closeOnActivate && response.Activated)
             CloseAllPopups();
@@ -2324,23 +2317,25 @@ public sealed partial class Ui
         return response;
     }
 
-    /// <summary>Draws a combo box over a list of string options.</summary>
+    /// <summary>Draws a combo box showing the selected option. The ID is not displayed.</summary>
+    /// <remarks>Width defaults to the remaining space. Use <see cref="Response.Changed"/> for
+    /// selection changes and <see cref="Response.Opened"/> for opening the list.</remarks>
     public Response ComboBox(
-        string label,
+        UiId id,
         IReadOnlyList<string> options,
         ref int selectedIndex,
-        float width,
+        float? width = null,
         float? size = null,
         float maxPopupHeight = 220f,
-        bool enabled = true,
-        UiId? id = null)
+        bool enabled = true)
     {
+        float resolvedWidth = ResolveWidth(width);
         enabled = ResolveEnabled(enabled);
         float s = size ?? DefaultFontSize;
         var pad = Theme.ComboBoxPadding;
-        UiId resolvedId = ResolveWidgetId(id, label);
+        UiId resolvedId = RequireSpecifiedId(id, nameof(id));
         bool selectionChanged = false;
-        bool appliedPendingSelection = false;
+        int originalIndex = selectedIndex;
         int widgetId = MakeWidgetId(UiWidgetKind.ComboBox, resolvedId);
         int popupWidgetId = MakeChildId(widgetId, "popup");
         var comboState = GetState<ComboBoxState>(widgetId);
@@ -2350,7 +2345,6 @@ public sealed partial class Ui
             selectedIndex = comboState.PendingSelectedIndex;
             comboState.PendingSelectedIndex = -1;
             comboState.HasPendingSelection = false;
-            appliedPendingSelection = true;
             ClosePopupById(popupWidgetId);
             SetFocus(widgetId);
         }
@@ -2368,15 +2362,13 @@ public sealed partial class Ui
             ? options[selected]
             : string.Empty;
 
-        TextLayoutResult labelLayout = LayoutText(selectedText, s, maxWidth: MathF.Max(0, width - pad.Horizontal - s - Theme.Gap - 2f), overflow: TextOverflowMode.Ellipsis);
+        TextLayoutResult labelLayout = LayoutText(selectedText, s, maxWidth: MathF.Max(0, resolvedWidth - pad.Horizontal - s - Theme.Gap - 2f), overflow: TextOverflowMode.Ellipsis);
         float h = labelLayout.Height + pad.Vertical;
         float itemHeight = LayoutText("Ag", s).Height + Theme.MenuItemPadding.Vertical;
-        var popupState = GetState<PopupState>(popupWidgetId);
-        var (x, y) = Place(width, h);
+        var (x, y) = Place(resolvedWidth, h);
 
         bool popupOpen = IsPopupOpen(popupWidgetId);
-        bool registeredFocus = RegisterFocusable(widgetId, enabled);
-        bool focused = registeredFocus || (enabled && _focusedId == widgetId);
+        bool focused = RegisterPopupAnchor(widgetId, popupWidgetId, enabled);
         bool ensureHighlightedVisible = false;
         if (!popupOpen)
             comboState.HighlightedIndex = selected;
@@ -2386,7 +2378,7 @@ public sealed partial class Ui
             ensureHighlightedVisible = true;
         }
 
-        bool hover = enabled && PointIn(x, y, width, h);
+        bool hover = enabled && PointIn(x, y, resolvedWidth, h);
         if (hover) _hotId = widgetId;
         if (hover || popupOpen) RequestCursor(UiCursor.PointingHand);
 
@@ -2400,10 +2392,10 @@ public sealed partial class Ui
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
         bool openedThisFrame = false;
-        if (enabled && focused && !popupOpen && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = !popupOpen && IsActivationKeyPressed(focused);
+        bool cancelled = false;
 
-        if (clicked)
+        if (clicked || submitted)
         {
             if (popupOpen)
             {
@@ -2440,12 +2432,14 @@ public sealed partial class Ui
 
             if (_input.IsPressed(UiKey.Escape))
             {
+                cancelled = true;
                 ClosePopupById(popupWidgetId);
                 popupOpen = false;
                 comboState.HighlightedIndex = selected;
             }
             else if (_input.IsPressed(UiKey.Enter))
             {
+                submitted = true;
                 if (comboState.HighlightedIndex >= 0 && comboState.HighlightedIndex != selected)
                 {
                     selected = comboState.HighlightedIndex;
@@ -2468,11 +2462,11 @@ public sealed partial class Ui
             selectedText = options.Count > 0 && selected >= 0 && selected < options.Count
                 ? options[selected]
                 : string.Empty;
-            labelLayout = LayoutText(selectedText, s, maxWidth: MathF.Max(0, width - pad.Horizontal - s - Theme.Gap - 2f), overflow: TextOverflowMode.Ellipsis);
+            labelLayout = LayoutText(selectedText, s, maxWidth: MathF.Max(0, resolvedWidth - pad.Horizontal - s - Theme.Gap - 2f), overflow: TextOverflowMode.Ellipsis);
         }
 
         var visuals = GetComboBoxVisuals(enabled, hover, pressed, popupOpen, focused);
-        DrawFrameRect(x, y, width, h, visuals.Fill, visuals.Border);
+        DrawFrameRect(x, y, resolvedWidth, h, visuals.Fill, visuals.Border);
 
         float arrowSize = MathF.Max(8f, s * 0.55f);
         float textX = x + pad.Left;
@@ -2481,24 +2475,25 @@ public sealed partial class Ui
             DrawTextLayout(labelLayout, textX, textY, visuals.Foreground);
 
         DrawChevron(
-            x + width - pad.Right - arrowSize,
+            x + resolvedWidth - pad.Right - arrowSize,
             y + (h - arrowSize) * 0.5f,
             arrowSize,
             true,
             visuals.Foreground);
 
-        Advance(width, h);
+        Advance(resolvedWidth, h);
 
         if (popupOpen)
         {
-            Popup(
+            popupOpen = Popup(
                 popupWidgetId,
                 x,
                 y + h,
-                width,
+                resolvedWidth,
                 maxPopupHeight,
                 new ComboBoxPopupContent(options, comboState, popupWidgetId),
                 static (popup, content) => popup.RenderComboBoxPopupContent(content),
+                enabled: enabled,
                 zeroItemSpacing: true);
         }
 
@@ -2507,14 +2502,18 @@ public sealed partial class Ui
         return new Response(
             x,
             y,
-            width,
+            resolvedWidth,
             h,
             hover,
             pressed,
             clicked,
             focused: focused,
-            changed: clicked || selectionChanged || appliedPendingSelection,
-            disabled: !enabled);
+            changed: selectedIndex != originalIndex,
+            submitted: submitted,
+            cancelled: cancelled,
+            disabled: !enabled,
+            opened: openedThisFrame && popupOpen,
+            closed: !popupOpen && _popupRectsPrev.ContainsKey(popupWidgetId));
     }
 
     private void RenderComboBoxPopupContent(ComboBoxPopupContent content)
@@ -2528,7 +2527,7 @@ public sealed partial class Ui
                         i == content.State.HighlightedIndex,
                         width: AvailableWidth,
                         frameBorderWidth: 0f,
-                        padding: Theme.MenuItemPadding).Clicked)
+                        padding: Theme.MenuItemPadding).Activated)
                 {
                     content.State.HighlightedIndex = i;
                     content.State.PendingSelectedIndex = i;
@@ -2539,44 +2538,54 @@ public sealed partial class Ui
         }
     }
 
-    /// <summary>Draws a floating-point slider.</summary>
+    /// <summary>Draws a floating-point slider. Width defaults to the remaining space.</summary>
+    /// <remarks>Omit step for continuous values. Supply a composite format such as <c>"{0:0.00} kg"</c>.</remarks>
     public Response Slider(
         string label,
         ref float value,
         float min,
         float max,
-        float width,
+        float? width = null,
         float? step = null,
         bool enabled = true,
         string? format = null,
         UiId? id = null)
-        => SliderCore(UiWidgetKind.Slider, label, ref value, min, max, width, step, enabled, format, id);
+        => SliderCore(label, ref value, min, max, ResolveWidth(width), step, enabled, format ?? "{0:0.###}", id);
 
-    private Response SliderCore(
-        UiWidgetKind widgetKind,
+    /// <summary>Draws an integer slider. Width defaults to the remaining space.</summary>
+    /// <remarks>The step is at least one. Values are snapped relative to the lower bound.</remarks>
+    public Response Slider(
         string label,
-        ref float value,
-        float min,
-        float max,
+        ref int value,
+        int min,
+        int max,
+        float? width = null,
+        int step = 1,
+        bool enabled = true,
+        string? format = null,
+        UiId? id = null)
+        => SliderCore(label, ref value, min, max, ResolveWidth(width), Math.Max(1, step), enabled, format ?? "{0:0}", id);
+
+    // Double intermediates keep all Int32 values exact, including the endpoints.
+    private Response SliderCore<T>(
+        string label,
+        ref T value,
+        double min,
+        double max,
         float width,
-        float? step,
+        double? step,
         bool enabled,
-        string? format,
-        UiId? id)
+        string fmt,
+        UiId? id) where T : struct, INumber<T>
     {
         enabled = ResolveEnabled(enabled);
         if (max < min)
             (min, max) = (max, min);
 
-        value = SnapSliderValue(value, min, max, step);
-
-        UiId resolvedId = ResolveWidgetId(id, label);
-        int widgetId = MakeWidgetId(widgetKind, resolvedId);
-        string fmt = format ?? "{0:0.###}";
-        string display = GetValueDisplayText(widgetId, label, value, fmt);
-        float textMaxWidth = MathF.Max(0, width - FrameBorderWidth * 2 - 8f);
-        var layout = LayoutText(display, DefaultFontSize, maxWidth: textMaxWidth, overflow: TextOverflowMode.Ellipsis);
-        float h = MathF.Max(Theme.SliderHeight, layout.Height + FrameBorderWidth * 2 + 6f);
+        T original = value;
+        double current = SnapSliderValue(double.CreateChecked(value), min, max, step);
+        int widgetId = MakeWidgetId(UiWidgetKind.Slider, ResolveWidgetId(id, label));
+        float h = MathF.Max(Theme.SliderHeight, LayoutText("Ag", DefaultFontSize).Height + FrameBorderWidth * 2 + 6f);
         var (x, y) = Place(width, h);
 
         bool focused = RegisterFocusable(widgetId, enabled);
@@ -2594,39 +2603,27 @@ public sealed partial class Ui
         if (enabled && (hover || pressed))
             RequestCursor(UiCursor.PointingHand);
 
-        bool changed = false;
-        if (enabled && pressed)
+        if (pressed)
         {
-            float next = SliderValueFromMouse(_mouse.X, x, width,
+            current = SliderValueFromMouse(_mouse.X, x, width,
                 ResolveSliderBlockWidth(MathF.Max(0, width - FrameBorderWidth * 2)), min, max, step);
-            if (MathF.Abs(next - value) > 0.0001f)
-            {
-                value = next;
-                changed = true;
-            }
         }
 
         if (enabled && focused)
         {
-            float keyboardStep = ResolveSliderKeyboardStep(min, max, step);
-            float next = value;
-
-            if (_input.IsPressed(UiKey.Home)) next = min;
-            if (_input.IsPressed(UiKey.End)) next = max;
-            if (_input.IsPressed(UiKey.Left) || _input.IsPressed(UiKey.Down)) next -= keyboardStep;
-            if (_input.IsPressed(UiKey.Right) || _input.IsPressed(UiKey.Up)) next += keyboardStep;
-
-            next = SnapSliderValue(next, min, max, step);
-            if (MathF.Abs(next - value) > 0.0001f)
-            {
-                value = next;
-                changed = true;
-            }
+            double keyboardStep = ResolveSliderKeyboardStep(min, max, step);
+            if (_input.IsPressed(UiKey.Home)) current = min;
+            if (_input.IsPressed(UiKey.End)) current = max;
+            if (_input.IsPressed(UiKey.Left) || _input.IsPressed(UiKey.Down)) current -= keyboardStep;
+            if (_input.IsPressed(UiKey.Right) || _input.IsPressed(UiKey.Up)) current += keyboardStep;
+            current = SnapSliderValue(current, min, max, step);
         }
 
+        value = T.CreateSaturating(current);
+        bool changed = !value.Equals(original);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && hover;
 
-        float normalized = NormalizeSliderValue(value, min, max);
+        float normalized = NormalizeSliderValue(current, min, max);
         Color trackBg = !enabled ? Theme.SliderBg.WithAlpha(140)
             : pressed ? Theme.SliderBgActive
             : hover ? Theme.SliderBgHover
@@ -2653,12 +2650,9 @@ public sealed partial class Ui
             _painter.DrawRect(blockX, innerY, blockW, innerH, fillColor, radius: fillRadius);
         }
 
-        if (changed)
-        {
-            display = GetValueDisplayText(widgetId, label, value, fmt);
-            layout = LayoutText(display, DefaultFontSize, maxWidth: textMaxWidth, overflow: TextOverflowMode.Ellipsis);
-        }
-
+        string display = GetValueDisplayText(widgetId, label, value, fmt);
+        float textMaxWidth = MathF.Max(0, width - FrameBorderWidth * 2 - 8f);
+        var layout = LayoutText(display, DefaultFontSize, maxWidth: textMaxWidth, overflow: TextOverflowMode.Ellipsis);
         Color textColor = enabled ? Theme.TextPrimary : Theme.TextPrimary.WithAlpha(140);
         float textX = x + MathF.Max(0, (width - layout.Width) * 0.5f);
         float textY = y + MathF.Max(0, (h - layout.Height) * 0.5f);
@@ -2686,26 +2680,9 @@ public sealed partial class Ui
             disabled: !enabled);
     }
 
-    /// <summary>Draws an integer slider.</summary>
-    public Response SliderInt(
-        string label,
-        ref int value,
-        int min,
-        int max,
-        float width,
-        int step = 1,
-        bool enabled = true,
-        string? format = null,
-        UiId? id = null)
-    {
-        float current = value;
-        Response response = SliderCore(UiWidgetKind.SliderInt, label, ref current, min, max, width, step, enabled, format ?? "{0:0}", id);
-        value = (int)MathF.Round(current);
-        return response;
-    }
-
-    /// <summary>Draws a draggable floating-point value editor.</summary>
-    public Response DragFloat(
+    /// <summary>Edits a float by dragging horizontally. Width defaults to the remaining space.</summary>
+    /// <remarks>Speed is the change in value per logical pixel.</remarks>
+    public Response Drag(
         string label,
         ref float value,
         float speed = 1f,
@@ -2716,115 +2693,11 @@ public sealed partial class Ui
         float? size = null,
         bool enabled = true,
         UiId? id = null)
-        => DragFloatCore(UiWidgetKind.DragFloat, label, ref value, speed, min, max, format, width, size, enabled, id);
+        => DragCore(label, ref value, speed, min, max, format ?? "{0:0.00}", ResolveWidth(width), size, enabled, id);
 
-    private Response DragFloatCore(
-        UiWidgetKind widgetKind,
-        string label,
-        ref float value,
-        float speed,
-        float? min,
-        float? max,
-        string? format,
-        float? width,
-        float? size,
-        bool enabled,
-        UiId? id)
-    {
-        enabled = ResolveEnabled(enabled);
-        float minV = min ?? float.NegativeInfinity;
-        float maxV = max ?? float.PositiveInfinity;
-        if (maxV < minV) (minV, maxV) = (maxV, minV);
-        value = MathF.Max(minV, MathF.Min(maxV, value));
-
-        float s = size ?? DefaultFontSize;
-        var pad = Theme.ButtonPadding;
-        UiId resolvedId = ResolveWidgetId(id, label);
-        int widgetId = MakeWidgetId(widgetKind, resolvedId);
-        string fmt = format ?? "{0:0.00}";
-
-        string display = GetValueDisplayText(widgetId, label, value, fmt);
-        var layout = LayoutText(display, s);
-        float intrinsicW = layout.Width + pad.Horizontal;
-        float w = width ?? MathF.Max(96f, intrinsicW);
-        float textMaxWidth = MathF.Max(0, w - pad.Horizontal);
-        layout = LayoutText(display, s, maxWidth: textMaxWidth, overflow: TextOverflowMode.Ellipsis);
-        float h = layout.Height + pad.Vertical;
-
-        var (x, y) = Place(w, h);
-
-        bool focused = RegisterFocusable(widgetId, enabled);
-        bool hover = enabled && PointIn(x, y, w, h);
-        if (hover) _hotId = widgetId;
-
-        if (enabled && hover && IsMousePressed(UiMouseButton.Left))
-        {
-            _activeId = widgetId;
-            SetFocus(widgetId);
-            focused = true;
-        }
-
-        bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
-        if (enabled && (hover || pressed))
-            RequestCursor(UiCursor.ResizeEW);
-
-        bool changed = false;
-        if (enabled && pressed && _mouseDelta.X != 0)
-        {
-            float next = value + _mouseDelta.X * speed;
-            next = MathF.Max(minV, MathF.Min(maxV, next));
-            if (MathF.Abs(next - value) > 0.0001f)
-            {
-                value = next;
-                changed = true;
-            }
-        }
-
-        if (enabled && focused && !pressed)
-        {
-            float next = value;
-            if (_input.IsPressed(UiKey.Left)) next -= speed;
-            if (_input.IsPressed(UiKey.Right)) next += speed;
-            if (min.HasValue && _input.IsPressed(UiKey.Home)) next = minV;
-            if (max.HasValue && _input.IsPressed(UiKey.End)) next = maxV;
-            next = MathF.Max(minV, MathF.Min(maxV, next));
-            if (MathF.Abs(next - value) > 0.0001f)
-            {
-                value = next;
-                changed = true;
-            }
-        }
-
-        bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && hover;
-
-        var visuals = GetButtonVisuals(enabled, hover, pressed, focused);
-        DrawFrameRect(x, y, w, h, visuals.Fill, visuals.Border);
-
-        if (changed)
-        {
-            display = GetValueDisplayText(widgetId, label, value, fmt);
-            layout = LayoutText(display, s, maxWidth: textMaxWidth, overflow: TextOverflowMode.Ellipsis);
-        }
-
-        float textX = x + MathF.Max(pad.Left, (w - layout.Width) * 0.5f);
-        DrawTextLayout(layout, textX, y + pad.Top, visuals.Foreground);
-
-        Advance(w, h);
-        return new Response(
-            x, y, w, h,
-            hover, pressed, clicked,
-            focused: focused,
-            changed: changed,
-            disabled: !enabled);
-    }
-
-    private sealed class DragIntState
-    {
-        public float FloatValue;
-    }
-
-    /// <summary>Draws a draggable integer value editor.</summary>
-    public Response DragInt(
+    /// <summary>Edits an integer by dragging horizontally. Width defaults to the remaining space.</summary>
+    /// <remarks>Fractional changes accumulate during a drag. Arrow keys move by at least one for nonzero speed.</remarks>
+    public Response Drag(
         string label,
         ref int value,
         float speed = 1f,
@@ -2835,48 +2708,102 @@ public sealed partial class Ui
         float? size = null,
         bool enabled = true,
         UiId? id = null)
+        => DragCore(label, ref value, speed, min, max, format ?? "{0:0}", ResolveWidth(width), size, enabled, id);
+
+    private sealed class DragState
     {
-        UiId resolvedId = ResolveWidgetId(id, label);
-        int widgetId = MakeWidgetId(UiWidgetKind.DragInt, resolvedId);
-        var dragState = GetState<DragIntState>(widgetId);
+        public double Remainder;
+    }
 
-        bool draggingActive = _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
-        if (!draggingActive)
-            dragState.FloatValue = value;
+    private Response DragCore<T>(
+        string label,
+        ref T value,
+        float speed,
+        double? min,
+        double? max,
+        string format,
+        float width,
+        float? size,
+        bool enabled,
+        UiId? id) where T : struct, INumber<T>
+    {
+        enabled = ResolveEnabled(enabled);
+        if (max < min) (min, max) = (max, min);
+        bool integer = typeof(T) == typeof(int);
+        double lower = min ?? (integer ? int.MinValue : double.NegativeInfinity);
+        double upper = max ?? (integer ? int.MaxValue : double.PositiveInfinity);
+        double current = Math.Clamp(double.CreateChecked(value), lower, upper);
 
-        int startValue = value;
-        Response response = DragFloatCore(
-            UiWidgetKind.DragInt,
-            label,
-            ref dragState.FloatValue,
-            speed,
-            min.HasValue ? min.Value : null,
-            max.HasValue ? max.Value : null,
-            format ?? "{0:0}",
-            width,
-            size,
-            enabled,
-            id);
+        float s = size ?? DefaultFontSize;
+        var pad = Theme.ButtonPadding;
+        int widgetId = MakeWidgetId(UiWidgetKind.Drag, ResolveWidgetId(id, label));
+        float textMaxWidth = MathF.Max(0, width - pad.Horizontal);
+        float h = LayoutText("Ag", s).Height + pad.Vertical;
+        var (x, y) = Place(width, h);
 
-        int rounded = (int)MathF.Round(dragState.FloatValue);
-        if (min.HasValue) rounded = Math.Max(min.Value, rounded);
-        if (max.HasValue) rounded = Math.Min(max.Value, rounded);
-        value = rounded;
+        bool focused = RegisterFocusable(widgetId, enabled);
+        bool hover = enabled && PointIn(x, y, width, h);
+        if (hover) _hotId = widgetId;
 
-        bool changed = rounded != startValue;
+        if (hover && IsMousePressed(UiMouseButton.Left))
+        {
+            _activeId = widgetId;
+            SetFocus(widgetId);
+            focused = true;
+            if (integer) GetState<DragState>(widgetId).Remainder = 0;
+        }
+
+        bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
+        if (hover || pressed) RequestCursor(UiCursor.ResizeEW);
+
+        if (pressed && !IsMousePressed(UiMouseButton.Left))
+        {
+            var drag = integer ? GetState<DragState>(widgetId) : null;
+            current = Math.Clamp(current + (drag?.Remainder ?? 0) + _mouseDelta.X * speed, lower, upper);
+            if (drag != null)
+            {
+                drag.Remainder = current - Math.Round(current);
+                current = Math.Round(current);
+            }
+        }
+        else if (enabled && focused && !pressed)
+        {
+            double step = integer && speed != 0
+                ? Math.CopySign(Math.Max(1, Math.Round(Math.Abs(speed))), speed)
+                : speed;
+            if (_input.IsPressed(UiKey.Left)) current -= step;
+            if (_input.IsPressed(UiKey.Right)) current += step;
+            if (min.HasValue && _input.IsPressed(UiKey.Home)) current = lower;
+            if (max.HasValue && _input.IsPressed(UiKey.End)) current = upper;
+            current = Math.Clamp(current, lower, upper);
+        }
+
+        T original = value;
+        value = T.CreateSaturating(current);
+        bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && hover;
+        var visuals = GetButtonVisuals(enabled, hover, pressed, focused);
+        DrawFrameRect(x, y, width, h, visuals.Fill, visuals.Border);
+
+        string display = GetValueDisplayText(widgetId, label, value, format);
+        var layout = LayoutText(display, s, maxWidth: textMaxWidth, overflow: TextOverflowMode.Ellipsis);
+        float textX = x + MathF.Max(pad.Left, (width - layout.Width) * 0.5f);
+        DrawTextLayout(layout, textX, y + pad.Top, visuals.Foreground);
+
+        Advance(width, h);
         return new Response(
-            response.X, response.Y, response.W, response.H,
-            response.Hovered, response.Pressed, response.Clicked,
-            focused: response.Focused,
-            changed: changed,
-            disabled: response.Disabled);
+            x, y, width, h,
+            hover, pressed, clicked,
+            focused: focused,
+            changed: !value.Equals(original),
+            disabled: !enabled);
     }
 
     /// <summary>Draws a compact color swatch that opens the full color picker in a popup.</summary>
+    /// <remarks>Width defaults to the remaining space in this layout, with a minimum of 64.</remarks>
     public Response ColorPickerPopup(
         string label,
         ref Color value,
-        float width,
+        float? width = null,
         float pickerWidth = 300f,
         float maxPopupHeight = 440f,
         bool alpha = true,
@@ -2885,7 +2812,7 @@ public sealed partial class Ui
         bool openOnHover = true)
     {
         enabled = ResolveEnabled(enabled);
-        float resolvedWidth = MathF.Max(64f, width);
+        float resolvedWidth = MathF.Max(64f, ResolveWidth(width));
         float resolvedPickerWidth = MathF.Max(140f, pickerWidth);
         UiId resolvedId = ResolveWidgetId(id, label);
         int widgetId = MakeWidgetId(UiWidgetKind.ColorPickerPopup, resolvedId);
@@ -2917,7 +2844,7 @@ public sealed partial class Ui
         float h = MathF.Max(layout.Height, swatchSize) + pad.Vertical;
         var (x, y) = Place(resolvedWidth, h);
 
-        bool focused = RegisterFocusable(widgetId, enabled);
+        bool focused = RegisterPopupAnchor(widgetId, popupWidgetId, enabled);
         bool hover = enabled && (popupOpen ? PointInMenuAnchor(x, y, resolvedWidth, h) : PointIn(x, y, resolvedWidth, h));
         if (hover) _hotId = widgetId;
         if (hover || popupOpen) RequestCursor(UiCursor.PointingHand);
@@ -2932,9 +2859,9 @@ public sealed partial class Ui
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
         bool openedThisFrame = false;
-        bool closedThisFrame = false;
 
-        if (enabled && openOnHover && hover && !popupOpen)
+        bool submitted = IsActivationKeyPressed(focused);
+        if (enabled && openOnHover && hover && !popupOpen && !submitted)
         {
             popupState.EditorValue = value;
             OpenPopupById(popupWidgetId);
@@ -2942,13 +2869,12 @@ public sealed partial class Ui
             openedThisFrame = true;
         }
 
-        if (enabled && !openOnHover && clicked)
+        if ((!openOnHover && clicked) || submitted)
         {
             if (popupOpen)
             {
                 ClosePopupById(popupWidgetId);
                 popupOpen = false;
-                closedThisFrame = true;
             }
             else
             {
@@ -2959,28 +2885,11 @@ public sealed partial class Ui
             }
         }
 
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-        {
-            if (popupOpen)
-            {
-                ClosePopupById(popupWidgetId);
-                popupOpen = false;
-                closedThisFrame = true;
-            }
-            else
-            {
-                popupState.EditorValue = value;
-                OpenPopupById(popupWidgetId);
-                popupOpen = true;
-                openedThisFrame = true;
-            }
-        }
-
-        if (enabled && focused && popupOpen && _input.IsPressed(UiKey.Escape))
+        bool cancelled = focused && popupOpen && _input.IsPressed(UiKey.Escape);
+        if (cancelled)
         {
             ClosePopupById(popupWidgetId);
             popupOpen = false;
-            closedThisFrame = true;
         }
 
         bool popupTransitionHovered = popupOpen && IsMenuPopupBridgeHovered(x, y, resolvedWidth, h, popupWidgetId);
@@ -3008,7 +2917,6 @@ public sealed partial class Ui
         {
             ClosePopupById(popupWidgetId);
             popupOpen = false;
-            closedThisFrame = true;
         }
 
         if (!openOnHover &&
@@ -3020,7 +2928,6 @@ public sealed partial class Ui
         {
             ClosePopupById(popupWidgetId);
             popupOpen = false;
-            closedThisFrame = true;
         }
 
         var visuals = GetComboBoxVisuals(enabled, hover, pressed, popupOpen, focused);
@@ -3045,7 +2952,7 @@ public sealed partial class Ui
                     MathF.Max(0f, resolvedPickerWidth + FrameBorderWidth * 2f + Theme.PopupPadding.Horizontal),
                     _vpW);
                 GetState<PopupState>(popupWidgetId).ContentHeight = EstimateColorPickerContentHeight(resolvedPickerWidth, alpha, hasLabel: false);
-                Popup(
+                popupOpen = Popup(
                     popupWidgetId,
                     x,
                     y + h + 4f,
@@ -3067,9 +2974,11 @@ public sealed partial class Ui
             clicked,
             focused: focused,
             changed: changed,
+            submitted: submitted,
+            cancelled: cancelled,
             disabled: !enabled,
-            opened: openedThisFrame,
-            closed: closedThisFrame);
+            opened: openedThisFrame && popupOpen,
+            closed: !popupOpen && _popupRectsPrev.ContainsKey(popupWidgetId));
     }
 
     private void RenderColorPickerPopupContent(ColorPickerPopupContent content)
@@ -3085,16 +2994,17 @@ public sealed partial class Ui
     }
 
     /// <summary>Draws a color picker bound to an RGBA color.</summary>
+    /// <remarks>Width defaults to the remaining space in this layout, with a minimum of 140.</remarks>
     public Response ColorPicker(
         string label,
         ref Color value,
-        float width,
+        float? width = null,
         bool alpha = true,
         bool enabled = true,
         UiId? id = null)
     {
         enabled = ResolveEnabled(enabled);
-        float pickerWidth = MathF.Max(140f, width);
+        float pickerWidth = MathF.Max(140f, ResolveWidth(width));
         UiId resolvedId = ResolveWidgetId(id, label);
         int widgetId = MakeWidgetId(UiWidgetKind.ColorPicker, resolvedId);
         var state = GetState<ColorPickerState>(widgetId);
@@ -3200,7 +3110,7 @@ public sealed partial class Ui
             Response DrawChannel(string channelLabel, ref int channel)
             {
                 int before = channel;
-                Response response = DragInt(
+                Response response = Drag(
                     channelLabel,
                     ref channel,
                     speed: 1f,
@@ -3254,7 +3164,7 @@ public sealed partial class Ui
                 Include(ColorPickerSwatch(value, swatchWidth, footerHeight, enabled));
 
                 float hexWidth = MathF.Max(0f, pickerWidth - swatchWidth - Theme.Gap);
-                Response hexResponse = TextField("Hex", ref state.HexText, hexWidth, enabled: enabled, id: "hex");
+                Response hexResponse = TextField("hex", ref state.HexText, hexWidth, enabled: enabled);
                 Include(hexResponse);
 
                 if ((hexResponse.Changed || hexResponse.Submitted) &&
@@ -3327,14 +3237,13 @@ public sealed partial class Ui
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && _hotId == widgetId;
-        if (enabled && focused && (_input.IsPressed(UiKey.Enter) || _input.IsPressed(UiKey.Space)))
-            clicked = true;
+        bool submitted = IsActivationKeyPressed(focused);
 
         bool toggled = false;
         bool opened = false;
         bool closed = false;
         bool currentOpen = open;
-        if (clicked)
+        if (clicked || submitted)
         {
             currentOpen = !open;
             open = currentOpen;
@@ -3366,7 +3275,7 @@ public sealed partial class Ui
             hover,
             pressed,
             clicked,
-            focused: focused,
+            focused: focused, submitted: submitted,
             changed: toggled,
             disabled: !enabled,
             toggled: toggled,

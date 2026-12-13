@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Vellum.Rendering;
 
@@ -13,17 +13,20 @@ public sealed partial class Ui
         public int SelectionAnchor;
         public float ScrollX;
         public float ScrollY;
+        public bool ScrolledByWheel;
         public float PreferredCaretX;
         public bool HasPreferredCaretX;
         public bool Editing;
         public string EditStartText = string.Empty;
     }
 
-    private sealed class TextAreaLine
+    // A text area is measured, handled and drawn synchronously before the next one.
+    private readonly List<TextAreaLine> _textAreaLines = new();
+
+    private struct TextAreaLine
     {
-        public required string Text;
         public required int StartGrapheme;
-        public required int GraphemeCount;
+        public int GraphemeCount => Metrics.GraphemeCount;
         public required bool HasLineBreak;
         public required float Y;
         public required TextLineMetrics Metrics;
@@ -33,11 +36,11 @@ public sealed partial class Ui
         public int NextLineStartGrapheme => EndGrapheme + (HasLineBreak ? 1 : 0);
     }
 
-    private sealed class TextAreaMetrics
+    private readonly ref struct TextAreaMetrics
     {
-        private readonly TextAreaLine[] _lines;
+        private readonly ReadOnlySpan<TextAreaLine> _lines;
 
-        public TextAreaMetrics(TextAreaLine[] lines, float contentWidth, float contentHeight, float lineHeight, float lineAdvance)
+        public TextAreaMetrics(ReadOnlySpan<TextAreaLine> lines, float contentWidth, float contentHeight, float lineHeight, float lineAdvance)
         {
             _lines = lines;
             ContentWidth = contentWidth;
@@ -47,7 +50,7 @@ public sealed partial class Ui
         }
 
         public ReadOnlySpan<TextAreaLine> Lines => _lines;
-        public int LineCount => _lines.Length;
+        public int GraphemeCount => _lines[^1].EndGrapheme;
         public float ContentWidth { get; }
         public float ContentHeight { get; }
         public float LineHeight { get; }
@@ -128,42 +131,42 @@ public sealed partial class Ui
     }
 
     /// <summary>Draws a single-line editable text field.</summary>
+    /// <remarks>The ID is not displayed. Use <c>Label</c> for a caption or <c>placeholder</c>
+    /// for a hint. The width defaults to the remaining space in this layout.</remarks>
     public Response TextField(
-        string label,
+        UiId id,
         ref string text,
-        float width,
+        float? width = null,
         float? size = null,
         string? placeholder = null,
         bool enabled = true,
-        bool readOnly = false,
-        UiId? id = null)
+        bool readOnly = false)
     {
+        float resolvedWidth = ResolveWidth(width);
         enabled = ResolveEnabled(enabled);
         float s = size ?? DefaultFontSize;
         var pad = Theme.TextFieldPadding;
-        UiId resolvedId = ResolveWidgetId(id, label);
+        UiId resolvedId = RequireSpecifiedId(id, nameof(id));
         int widgetId = MakeWidgetId(UiWidgetKind.TextField, resolvedId);
         float border = FrameBorderWidth;
 
-        string normalizedText = SanitizeTextInput(text);
-        if (normalizedText != text) text = normalizedText;
+        string original = text;
+        text = SanitizeTextInput(text);
 
         var state = GetTextFieldState(widgetId);
-        ClampTextFieldState(state, text);
-
-        var metrics = MeasureTextLine(text, s);
-        var textLayout = LayoutText(text, s);
+        var textLayout = LayoutEditableLine(text, s, out var metrics);
+        ClampTextFieldState(state, metrics.GraphemeCount);
         TextLayoutResult? placeholderLayout = null;
 
-        float innerTextWidth = MathF.Max(0, width - border * 2 - pad.Horizontal);
+        float innerTextWidth = MathF.Max(0, resolvedWidth - border * 2 - pad.Horizontal);
         float h = metrics.Height + pad.Vertical + border * 2;
-        var (x, y) = Place(width, h);
+        var (x, y) = Place(resolvedWidth, h);
 
         bool focused = RegisterFocusable(widgetId, enabled);
         if ((!focused || readOnly) && state.Editing)
             EndEditSession(state);
 
-        bool hover = enabled && PointIn(x, y, width, h);
+        bool hover = enabled && PointIn(x, y, resolvedWidth, h);
         if (hover) _hotId = widgetId;
         if (enabled && (hover || focused)) RequestCursor(UiCursor.IBeam);
 
@@ -206,17 +209,14 @@ public sealed partial class Ui
             {
                 outcome = ApplyTextFieldInput(widgetId, state, ref text);
                 if (outcome.Changed)
-                {
-                    metrics = MeasureTextLine(text, s);
-                    textLayout = LayoutText(text, s);
-                }
+                    textLayout = LayoutEditableLine(text, s, out metrics);
 
                 if (outcome.Submitted || outcome.Cancelled)
                     focused = false;
             }
         }
 
-        ClampTextFieldState(state, text);
+        ClampTextFieldState(state, metrics.GraphemeCount);
         EnsureCaretVisible(state, metrics, innerTextWidth);
 
         bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
@@ -230,7 +230,7 @@ public sealed partial class Ui
             : hover ? Theme.TextFieldBgHover
             : Theme.TextFieldBg;
 
-        DrawFrameRect(x, y, width, h, bg, borderColor);
+        DrawFrameRect(x, y, resolvedWidth, h, bg, borderColor);
 
         float textX = x + border + pad.Left;
         float textY = y + border + pad.Top;
@@ -279,17 +279,17 @@ public sealed partial class Ui
             _painter.PopClip();
         }
 
-        Advance(width, h);
+        Advance(resolvedWidth, h);
         return new Response(
             x,
             y,
-            width,
+            resolvedWidth,
             h,
             hover,
             pressed,
             clicked,
             focused: focused,
-            changed: outcome.Changed,
+            changed: text != original,
             submitted: outcome.Submitted,
             cancelled: outcome.Cancelled,
             disabled: !enabled,
@@ -297,44 +297,45 @@ public sealed partial class Ui
     }
 
     /// <summary>Draws a multiline editable text area.</summary>
+    /// <remarks>The ID is not displayed. Use <c>Label</c> for a caption or <c>placeholder</c>
+    /// for a hint. The width defaults to the remaining space in this layout.</remarks>
     public Response TextArea(
-        string label,
+        UiId id,
         ref string text,
-        float width,
-        float height,
+        float? width = null,
+        float height = 120f,
         float? size = null,
         string? placeholder = null,
         bool enabled = true,
-        bool readOnly = false,
-        UiId? id = null)
+        bool readOnly = false)
     {
+        float resolvedWidth = ResolveWidth(width);
         enabled = ResolveEnabled(enabled);
         float s = size ?? DefaultFontSize;
         var pad = Theme.TextFieldPadding;
-        UiId resolvedId = ResolveWidgetId(id, label);
+        UiId resolvedId = RequireSpecifiedId(id, nameof(id));
         int widgetId = MakeWidgetId(UiWidgetKind.TextArea, resolvedId);
         float border = FrameBorderWidth;
 
-        string normalizedText = SanitizeTextInput(text, allowNewlines: true);
-        if (normalizedText != text) text = normalizedText;
+        string original = text;
+        text = SanitizeTextInput(text, allowNewlines: true);
 
         var state = GetTextFieldState(widgetId);
-        ClampTextFieldState(state, text);
-
         var metrics = MeasureTextArea(text, s);
+        ClampTextFieldState(state, metrics.GraphemeCount);
         TextLayoutResult? placeholderLayout = null;
 
         float minHeight = metrics.LineHeight + pad.Vertical + border * 2;
         float h = MathF.Max(height, minHeight);
         float viewH = MathF.Max(0, h - border * 2 - pad.Vertical);
-        float viewW = MathF.Max(0, width - border * 2 - pad.Horizontal);
-        var (x, y) = Place(width, h);
+        float viewW = MathF.Max(0, resolvedWidth - border * 2 - pad.Horizontal);
+        var (x, y) = Place(resolvedWidth, h);
 
         bool focused = RegisterFocusable(widgetId, enabled);
         if ((!focused || readOnly) && state.Editing)
             EndEditSession(state);
 
-        bool hover = enabled && PointIn(x, y, width, h);
+        bool hover = enabled && PointIn(x, y, resolvedWidth, h);
         if (hover) _hotId = widgetId;
         if (enabled && (hover || focused)) RequestCursor(UiCursor.IBeam);
 
@@ -347,6 +348,7 @@ public sealed partial class Ui
         {
             float maxScrollY = MathF.Max(0, metrics.ContentHeight - viewH);
             state.ScrollY = Math.Clamp(state.ScrollY - _input.WheelDelta.Y * Theme.ScrollWheelStep, 0, maxScrollY);
+            state.ScrolledByWheel = true;
         }
 
         if (mousePressed)
@@ -398,10 +400,13 @@ public sealed partial class Ui
             }
         }
 
-        ClampTextFieldState(state, text);
+        ClampTextFieldState(state, metrics.GraphemeCount);
+        bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
+        if (pressed || outcome.Changed || (focused && IsCaretNavigationRequested()))
+            state.ScrolledByWheel = false;
+
         EnsureTextAreaCaretVisible(state, metrics, viewW, viewH);
 
-        bool pressed = enabled && _activeId == widgetId && IsMouseDown(UiMouseButton.Left);
         bool clicked = enabled && IsMouseReleased(UiMouseButton.Left) && _activeId == widgetId && hover;
 
         Color borderColor = !enabled ? Theme.TextFieldBorder.WithAlpha(140)
@@ -412,7 +417,7 @@ public sealed partial class Ui
             : hover ? Theme.TextFieldBgHover
             : Theme.TextFieldBg;
 
-        DrawFrameRect(x, y, width, h, bg, borderColor);
+        DrawFrameRect(x, y, resolvedWidth, h, bg, borderColor);
 
         if (viewW > 0 && viewH > 0)
         {
@@ -435,7 +440,7 @@ public sealed partial class Ui
             }
             else
             {
-                foreach (var line in metrics.Lines)
+                foreach (ref readonly var line in metrics.Lines)
                 {
                     float lineY = textY + line.Y - state.ScrollY;
                     if (lineY + metrics.LineHeight < textY || lineY > textY + viewH)
@@ -463,17 +468,17 @@ public sealed partial class Ui
             _painter.PopClip();
         }
 
-        Advance(width, h);
+        Advance(resolvedWidth, h);
         return new Response(
             x,
             y,
-            width,
+            resolvedWidth,
             h,
             hover,
             pressed,
             clicked,
             focused: focused,
-            changed: outcome.Changed,
+            changed: text != original,
             submitted: outcome.Submitted,
             cancelled: outcome.Cancelled,
             disabled: !enabled,
@@ -483,72 +488,47 @@ public sealed partial class Ui
     private TextAreaMetrics MeasureTextArea(string text, float size)
     {
         var atlas = GetAtlas(size);
-        atlas.EnsureGlyphsForText(_renderer, text);
+        atlas.EnsureGlyphsForText(text);
 
         var vm = atlas.GetScaledVMetrics();
         float lineHeight = MathF.Ceiling(vm.Ascent - vm.Descent);
         float lineAdvance = MathF.Ceiling(vm.Ascent - vm.Descent + vm.LineGap);
-        int[] graphemeIndices = GetGraphemeIndices(text, out int graphemeIndexCount);
 
-        var lines = new List<TextAreaLine>();
-        int lineStartChar = 0;
-        int lineStartGrapheme = 0;
-        int graphemeCursor = 0;
+        _textAreaLines.Clear();
         float maxWidth = 0;
-
-        for (int i = 0; i <= text.Length; i++)
+        int lineStart = 0;
+        int startGrapheme = 0;
+        while (true)
         {
-            bool hasLineBreak = i < text.Length && text[i] == '\n';
-            if (!hasLineBreak && i != text.Length)
-                continue;
-
-            string lineText = text.Substring(lineStartChar, i - lineStartChar);
-            while (graphemeCursor < graphemeIndexCount - 1 && graphemeIndices[graphemeCursor] < i)
-                graphemeCursor++;
-
-            int graphemeCount = Math.Max(0, graphemeCursor - lineStartGrapheme);
-            var metrics = TextLayout.MeasureSingleLine(_textScratch, lineText, atlas);
-            var layout = TextLayout.Layout(_textScratch, lineText, atlas, null, TextWrapMode.NoWrap, TextOverflowMode.Visible, 1, GetEllipsisText());
-            float lineY = lines.Count * lineAdvance;
-
-            lines.Add(new TextAreaLine
+            var remaining = text.AsSpan(lineStart);
+            int newline = remaining.IndexOf('\n');
+            var line = newline < 0 ? remaining : remaining[..newline];
+            var layout = TextLayout.LayoutEditableLine(_textScratch, line, atlas, out var metrics);
+            _textAreaLines.Add(new TextAreaLine
             {
-                Text = lineText,
-                StartGrapheme = lineStartGrapheme,
-                GraphemeCount = graphemeCount,
-                HasLineBreak = hasLineBreak,
-                Y = lineY,
+                StartGrapheme = startGrapheme,
+                HasLineBreak = newline >= 0,
+                Y = _textAreaLines.Count * lineAdvance,
                 Metrics = metrics,
                 Layout = layout
             });
 
             maxWidth = MathF.Max(maxWidth, metrics.Width);
+            if (newline < 0) break;
 
-            if (!hasLineBreak)
-                break;
-
-            lineStartChar = i + 1;
-            lineStartGrapheme = Math.Min(graphemeCursor + 1, graphemeIndexCount - 1);
-            graphemeCursor = lineStartGrapheme;
+            lineStart += newline + 1;
+            startGrapheme += metrics.GraphemeCount + 1;
         }
 
-        if (lines.Count == 0)
-        {
-            lines.Add(new TextAreaLine
-            {
-                Text = string.Empty,
-                StartGrapheme = 0,
-                GraphemeCount = 0,
-                HasLineBreak = false,
-                Y = 0,
-                Metrics = TextLayout.MeasureSingleLine(_textScratch, string.Empty, atlas),
-                Layout = TextLayout.Layout(_textScratch, string.Empty, atlas, null, TextWrapMode.NoWrap, TextOverflowMode.Visible, 1, GetEllipsisText())
-            });
-        }
-
-        float contentHeight = lineHeight + MathF.Max(0, lines.Count - 1) * lineAdvance;
-        return new TextAreaMetrics(lines.ToArray(), maxWidth, contentHeight, lineHeight, lineAdvance);
+        float contentHeight = lineHeight + (_textAreaLines.Count - 1) * lineAdvance;
+        return new TextAreaMetrics(CollectionsMarshal.AsSpan(_textAreaLines), maxWidth, contentHeight, lineHeight, lineAdvance);
     }
+
+    private bool IsCaretNavigationRequested()
+        => _input.IsPressed(UiKey.Left) || _input.IsPressed(UiKey.Right)
+        || _input.IsPressed(UiKey.Up) || _input.IsPressed(UiKey.Down)
+        || _input.IsPressed(UiKey.Home) || _input.IsPressed(UiKey.End)
+        || (_input.PrimaryModifier && _input.IsPressed(UiKey.A));
 
     private TextFieldState GetTextFieldState(int id)
         => GetState<TextFieldState>(id);
@@ -916,9 +896,9 @@ public sealed partial class Ui
         int startChar = indices[start];
         int endChar = indices[end];
 
-        text = text.Remove(startChar, endChar - startChar).Insert(startChar, replacement);
-        int insertedGraphemes = GetGraphemeCount(replacement);
-        CollapseSelection(state, start + insertedGraphemes);
+        text = string.Concat(text.AsSpan(0, startChar), replacement, text.AsSpan(endChar));
+        // Inserted characters can extend the preceding grapheme.
+        CollapseSelection(state, GetGraphemeCount(text.AsSpan(0, startChar + replacement.Length)));
         return true;
     }
 
@@ -944,9 +924,8 @@ public sealed partial class Ui
         return text.Substring(startChar, endChar - startChar);
     }
 
-    private static void ClampTextFieldState(TextFieldState state, string text)
+    private static void ClampTextFieldState(TextFieldState state, int graphemeCount)
     {
-        int graphemeCount = GetGraphemeCount(text);
         state.CaretIndex = Math.Clamp(state.CaretIndex, 0, graphemeCount);
         state.SelectionAnchor = Math.Clamp(state.SelectionAnchor, 0, graphemeCount);
         if (state.ScrollX < 0) state.ScrollX = 0;
@@ -954,45 +933,37 @@ public sealed partial class Ui
     }
 
     private static void EnsureCaretVisible(TextFieldState state, TextLineMetrics metrics, float visibleWidth)
+        => EnsureCaretVisibleX(state, metrics.GetCaretX(state.CaretIndex), metrics.Width, visibleWidth);
+
+    private static void EnsureCaretVisibleX(TextFieldState state, float caretX, float contentWidth, float visibleWidth)
     {
-        visibleWidth = MathF.Max(0, visibleWidth);
-        float caretX = metrics.GetCaretX(state.CaretIndex);
-
-        if (caretX < state.ScrollX)
-            state.ScrollX = caretX;
-        else if (caretX > state.ScrollX + visibleWidth)
-            state.ScrollX = caretX - visibleWidth;
-
-        float maxScroll = MathF.Max(0, metrics.Width - visibleWidth);
-        state.ScrollX = Math.Clamp(state.ScrollX, 0, maxScroll);
+        // Leave room for the one-pixel caret inside the clip rectangle.
+        float available = MathF.Max(0, visibleWidth - 1);
+        state.ScrollX = Math.Clamp(state.ScrollX, caretX - available, caretX);
+        state.ScrollX = Math.Clamp(state.ScrollX, 0, MathF.Max(0, contentWidth - available));
     }
 
     private static void EnsureTextAreaCaretVisible(TextFieldState state, TextAreaMetrics metrics, float visibleWidth, float visibleHeight)
     {
-        visibleWidth = MathF.Max(0, visibleWidth);
-        visibleHeight = MathF.Max(0, visibleHeight);
         Vector2 caret = metrics.GetCaretPosition(state.CaretIndex);
+        EnsureCaretVisibleX(state, caret.X, metrics.ContentWidth, visibleWidth);
 
-        if (caret.X < state.ScrollX)
-            state.ScrollX = caret.X;
-        else if (caret.X > state.ScrollX + visibleWidth)
-            state.ScrollX = caret.X - visibleWidth;
+        if (!state.ScrolledByWheel)
+        {
+            if (caret.Y < state.ScrollY)
+                state.ScrollY = caret.Y;
+            else if (caret.Y + metrics.LineHeight > state.ScrollY + visibleHeight)
+                state.ScrollY = caret.Y + metrics.LineHeight - visibleHeight;
+        }
 
-        if (caret.Y < state.ScrollY)
-            state.ScrollY = caret.Y;
-        else if (caret.Y + metrics.LineHeight > state.ScrollY + visibleHeight)
-            state.ScrollY = caret.Y + metrics.LineHeight - visibleHeight;
-
-        float maxScrollX = MathF.Max(0, metrics.ContentWidth - visibleWidth);
         float maxScrollY = MathF.Max(0, metrics.ContentHeight - visibleHeight);
-        state.ScrollX = Math.Clamp(state.ScrollX, 0, maxScrollX);
         state.ScrollY = Math.Clamp(state.ScrollY, 0, maxScrollY);
     }
 
     private void DrawTextAreaSelection(TextFieldState state, TextAreaMetrics metrics, float textX, float textY)
     {
         var (selectionStart, selectionEnd) = GetSelectionRange(state);
-        foreach (var line in metrics.Lines)
+        foreach (ref readonly var line in metrics.Lines)
         {
             if (selectionEnd <= line.StartGrapheme || selectionStart >= line.NextLineStartGrapheme)
                 continue;
@@ -1022,14 +993,13 @@ public sealed partial class Ui
         return (start, end);
     }
 
-    private static int GetGraphemeCount(string text)
+    private static int GetGraphemeCount(ReadOnlySpan<char> text)
     {
         int count = 0;
-        var span = text.AsSpan();
         int charIndex = 0;
         while (charIndex < text.Length)
         {
-            charIndex += MeasureGraphemeCluster(span, charIndex);
+            charIndex = TextLayout.NextGraphemeBoundary(text, charIndex);
             count++;
         }
         return count;
@@ -1038,41 +1008,19 @@ public sealed partial class Ui
     private int[] GetGraphemeIndices(string text, out int count)
     {
         int written = 0;
-        var span = text.AsSpan();
         int charIndex = 0;
         while (charIndex < text.Length)
         {
             if (written + 1 >= _graphemeIndexScratch.Length)
                 Array.Resize(ref _graphemeIndexScratch, _graphemeIndexScratch.Length * 2);
             _graphemeIndexScratch[written++] = charIndex;
-            charIndex += MeasureGraphemeCluster(span, charIndex);
+            charIndex = TextLayout.NextGraphemeBoundary(text, charIndex);
         }
         if (written >= _graphemeIndexScratch.Length)
             Array.Resize(ref _graphemeIndexScratch, _graphemeIndexScratch.Length * 2);
         _graphemeIndexScratch[written] = text.Length;
         count = written + 1;
         return _graphemeIndexScratch;
-    }
-
-    private static int MeasureGraphemeCluster(ReadOnlySpan<char> text, int start)
-    {
-        var status = Rune.DecodeFromUtf16(text.Slice(start), out _, out int consumed);
-        if (status != System.Buffers.OperationStatus.Done) return 1;
-
-        int cursor = start + consumed;
-        while (cursor < text.Length)
-        {
-            var s = Rune.DecodeFromUtf16(text.Slice(cursor), out Rune next, out int nextConsumed);
-            if (s != System.Buffers.OperationStatus.Done) break;
-            var category = Rune.GetUnicodeCategory(next);
-            if (category != System.Globalization.UnicodeCategory.NonSpacingMark &&
-                category != System.Globalization.UnicodeCategory.SpacingCombiningMark &&
-                category != System.Globalization.UnicodeCategory.EnclosingMark)
-                break;
-            cursor += nextConsumed;
-        }
-
-        return cursor - start;
     }
 
     private static string SanitizeTextInput(string text, bool allowNewlines = false)
@@ -1083,27 +1031,17 @@ public sealed partial class Ui
             text = text.Replace("\r\n", "\n").Replace('\r', '\n');
 
         StringBuilder? builder = null;
-        int charIndex = 0;
-
-        foreach (Rune rune in text.EnumerateRunes())
+        int start = 0;
+        for (int i = 0; i < text.Length; i++)
         {
-            bool keep = allowNewlines
-                ? !Rune.IsControl(rune) || rune.Value == '\n'
-                : !Rune.IsControl(rune) && rune.Value != '\r' && rune.Value != '\n';
-            if (!keep)
-            {
-                builder ??= new StringBuilder(text.Length);
-                if (builder.Length == 0 && charIndex > 0)
-                    builder.Append(text, 0, charIndex);
-            }
-            else if (builder != null)
-            {
-                builder.Append(rune.ToString());
-            }
+            if (!char.IsControl(text[i]) || (allowNewlines && text[i] == '\n'))
+                continue;
 
-            charIndex += rune.Utf16SequenceLength;
+            builder ??= new StringBuilder(text.Length);
+            builder.Append(text, start, i - start);
+            start = i + 1;
         }
 
-        return builder?.ToString() ?? text;
+        return builder?.Append(text, start, text.Length - start).ToString() ?? text;
     }
 }

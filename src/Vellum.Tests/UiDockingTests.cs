@@ -23,7 +23,7 @@ public sealed class UiDockingTests
 
         void Frame()
         {
-            ui.Frame(360, 180, Vector2.Zero, false, frame =>
+            ui.Frame(360, 180, Vector2.Zero, default, frame =>
             {
                 frame.DockSpace("main", 128, 120);
                 frame.DockWindow("main", "dock-caption", DockPlacement.Center);
