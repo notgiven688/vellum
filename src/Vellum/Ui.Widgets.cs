@@ -142,21 +142,26 @@ public sealed partial class Ui
         return new ControlVisuals(fill, border, foreground);
     }
 
+    private static Color GetDisabledSwitchColor(Color? color, Color fallback)
+        => color is Color custom
+            ? custom.WithAlpha(Math.Min(custom.A, (byte)140))
+            : fallback.WithAlpha(140);
+
     private ControlVisuals GetSwitchVisuals(bool enabled, bool hover, bool pressed, bool active, bool focused)
     {
-        Color fill = !enabled ? Theme.ToggleBg.WithAlpha(140)
-            : active ? (pressed && hover ? Theme.Accent.WithAlpha(112)
+        Color fill = !enabled ? GetDisabledSwitchColor(Theme.SwitchTrack, Theme.ToggleBg)
+            : active ? Theme.SwitchTrackActive ?? (pressed && hover ? Theme.Accent.WithAlpha(112)
                 : hover ? Theme.Accent.WithAlpha(132)
                 : Theme.Accent.WithAlpha(120))
             : pressed && hover ? Theme.ToggleBgPressed
             : hover ? Theme.ToggleBgHover
-            : Theme.ToggleBg;
-        Color border = !enabled ? Theme.ToggleBorder.WithAlpha(140)
+            : Theme.SwitchTrack ?? Theme.ToggleBg;
+        Color border = !enabled ? GetDisabledSwitchColor(Theme.SwitchBorder, Theme.ToggleBorder)
             : focused ? Theme.FocusBorder
             : active ? Theme.ToggleBorderActive
             : pressed && hover ? Theme.ToggleBorderPressed
             : hover ? Theme.ToggleBorderHover
-            : Theme.ToggleBorder;
+            : Theme.SwitchBorder ?? Theme.ToggleBorder;
         Color foreground = enabled ? Theme.TextPrimary : Theme.TextPrimary.WithAlpha(140);
         return new ControlVisuals(fill, border, foreground);
     }
@@ -164,14 +169,14 @@ public sealed partial class Ui
     private Color GetSwitchThumbColor(bool enabled, bool hover, bool pressed, bool active)
     {
         if (!enabled)
-            return Theme.TextSecondary.WithAlpha(140);
+            return GetDisabledSwitchColor(Theme.SwitchThumb, Theme.TextSecondary);
 
         if (active)
-            return pressed && hover ? Color.White.WithAlpha(245) : Color.White;
+            return Theme.SwitchThumbActive ?? (pressed && hover ? Color.White.WithAlpha(245) : Color.White);
 
         return hover || pressed
-            ? Theme.TextPrimary
-            : Theme.TextSecondary;
+            ? Theme.SwitchThumbHover ?? Theme.TextPrimary
+            : Theme.SwitchThumb ?? Theme.TextSecondary;
     }
 
     private Color GetMenuItemTextColor(bool enabled)

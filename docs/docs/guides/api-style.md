@@ -73,6 +73,23 @@ ui.Slider("Damping", ref damping, 0f, 1f, step: 0.05f, format: "{0:P0}");
 ui.Drag("Iterations", ref iterations, speed: 0.25f, min: 1, max: 64);
 ```
 
+## Switch colors
+
+Set switch colors on the theme to style `ui.Switch` independently of its label, checkboxes, and radio buttons. For example, these settings give an off switch a neutral gray thumb, track, and border.
+
+```csharp
+var theme = ThemePresets.Light();
+theme.SwitchThumb = new Color(128, 128, 125);
+theme.SwitchThumbHover = new Color(40, 40, 38);
+theme.SwitchTrack = new Color(229, 229, 226);
+theme.SwitchBorder = new Color(184, 184, 179);
+ui.Theme = theme;
+```
+
+`SwitchThumbActive` and `SwitchTrackActive` set the thumb and track colors when the switch is on. All six overrides default to `null`. Assign `null` to any one of them to follow the current theme again.
+
+The off track and border use the shared toggle colors while hovered or pressed. The on border uses `ToggleBorderActive`. Focus takes precedence with `FocusBorder`. Disabled switches use the off colors with reduced opacity.
+
 ## Large lists
 
 Use `VirtualList` when you know the height of each row in advance. It calls your code for fully and partially visible rows, including when another container clips the list. The total scroll distance comes from `count * rowHeight`. The viewport defaults to 200 logical pixels high.

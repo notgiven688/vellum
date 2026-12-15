@@ -1036,6 +1036,14 @@ static void DrawThemeWindow(Ui window, DemoState state)
     ThemeColor(window, "Toggle border active", ref theme.ToggleBorderActive, "toggle-border-active");
     ThemeColor(window, "Toggle indicator", ref theme.ToggleIndicator, "toggle-indicator");
 
+    ThemeSection(window, "Switches");
+    ThemeColor(window, "Thumb off", ref theme.SwitchThumb, "switch-thumb", theme.TextSecondary);
+    ThemeColor(window, "Thumb hover", ref theme.SwitchThumbHover, "switch-thumb-hover", theme.TextPrimary);
+    ThemeColor(window, "Thumb on", ref theme.SwitchThumbActive, "switch-thumb-active", Vellum.Rendering.Color.White);
+    ThemeColor(window, "Track off", ref theme.SwitchTrack, "switch-track", theme.ToggleBg);
+    ThemeColor(window, "Track on", ref theme.SwitchTrackActive, "switch-track-active", theme.Accent.WithAlpha(120));
+    ThemeColor(window, "Border off", ref theme.SwitchBorder, "switch-border", theme.ToggleBorder);
+
     ThemeSection(window, "Scrollbars");
     ThemeColor(window, "Track", ref theme.ScrollbarTrack, "scrollbar-track", alpha: true);
     ThemeColor(window, "Thumb", ref theme.ScrollbarThumb, "scrollbar-thumb", alpha: true);
@@ -1090,8 +1098,15 @@ static void NormalizeThemeShape(Theme theme)
         theme.BorderRadius = minPositiveRadius;
 }
 
-static void ThemeColor(Ui window, string label, ref Vellum.Rendering.Color color, string id, bool alpha = true)
+static Response ThemeColor(Ui window, string label, ref Vellum.Rendering.Color color, string id, bool alpha = true)
     => window.ColorPickerPopup(label, ref color, pickerWidth: 280f, alpha: alpha, id: id, openOnHover: false);
+
+static void ThemeColor(Ui window, string label, ref Vellum.Rendering.Color? color, string id, Vellum.Rendering.Color fallback)
+{
+    var value = color ?? fallback;
+    if (ThemeColor(window, label, ref value, id).Changed)
+        color = value;
+}
 
 static void DrawQuickMenu(Ui popup, DemoState state)
 {

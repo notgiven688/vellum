@@ -140,6 +140,20 @@ public sealed class Theme
     /// <summary>Toggle check, radio dot, and active indicator color.</summary>
     public Color ToggleIndicator        = new(255, 200, 90);
 
+    // Switch overrides
+    /// <summary>Off switch thumb. Defaults to <see cref="TextSecondary"/>.</summary>
+    public Color? SwitchThumb;
+    /// <summary>Off switch thumb while hovered or pressed. Defaults to <see cref="TextPrimary"/>.</summary>
+    public Color? SwitchThumbHover;
+    /// <summary>On switch thumb. Defaults to white with slightly reduced opacity while pressed.</summary>
+    public Color? SwitchThumbActive;
+    /// <summary>Idle off switch track. Defaults to <see cref="ToggleBg"/>.</summary>
+    public Color? SwitchTrack;
+    /// <summary>On switch track. Defaults to <see cref="Accent"/> with opacity based on pointer state.</summary>
+    public Color? SwitchTrackActive;
+    /// <summary>Idle off switch track border. Defaults to <see cref="ToggleBorder"/>.</summary>
+    public Color? SwitchBorder;
+
     // Progress + separators
     /// <summary>Progress bar fill background color.</summary>
     public Color ProgressBarBg          = new(24, 24, 24);
