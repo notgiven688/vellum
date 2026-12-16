@@ -123,17 +123,21 @@ Implement the five methods of `Vellum.Rendering.IRenderer`. The renderer receive
 
 ## Fonts
 
-Vellum brings its own lightweight text renderer, TrueType loader, glyph rasterizer, and glyph atlas management. Backends receive text as normal textured geometry through `IRenderer`; they do not call platform text APIs or shape text themselves.
+Vellum uses **Open Sans Regular** (`UiFonts.DefaultSans`) when both `ui.Font` and `ui.FontStack` are unset. Open Sans Bold is available as `UiFonts.DefaultSansBold`. Both weights are embedded and loaded on first use.
 
-Custom TrueType fonts can be loaded directly as a single UI font:
+```csharp
+ui.Font = UiFonts.DefaultSansBold;
+ui.Heading("Inspector");
+ui.Font = null; // Return to Open Sans Regular.
+```
+
+For a custom typeface or fixed-width columns, load your own TrueType font.
 
 ```csharp
 ui.Font = TrueTypeFont.FromFile("MyFont.ttf");
 ```
 
-If `ui.Font` is not set, `Vellum` uses an embedded default font shipped inside the library. The default is exposed as `UiFonts.DefaultSans` and comes from the embedded `JetBrainsMono-Regular.ttf` resource in the core project.
-
-For fallback or icon fonts, set `ui.FontStack`. Earlier sources win when multiple fonts contain the same codepoint. Vellum ships Google Material Symbols Outlined as both `UiFonts.MaterialSymbols` and `MaterialSymbols.Font`, with generated glyph string constants such as `MaterialSymbols.Home`.
+For fallback or icon fonts, set `ui.FontStack`. It takes precedence over `ui.Font`. Earlier sources win when multiple fonts contain the same codepoint. Vellum ships Google Material Symbols Outlined as both `UiFonts.MaterialSymbols` and `MaterialSymbols.Font`, with generated glyph string constants such as `MaterialSymbols.Home`.
 
 ```csharp
 ui.FontStack = UiFont.Merge(
@@ -146,6 +150,10 @@ root.Button($"{MaterialSymbols.Home} Home");
 Backends running on HiDPI displays should pass `RenderFrameInfo` with both logical and framebuffer sizes. By default, `ui.AutoTextRasterScale` updates `ui.TextRasterScale` from that frame scale so text atlases are rasterized at the correct density.
 
 The text stack is deliberately small: it supports basic TrueType glyph lookup, merged codepoint fallback, rasterization, wrapping, clipping, ellipsis, text fields, and text areas, but it is not a full shaping engine. Material Symbols ligature names are not shaped; use the constants/codepoints. See [Text and Fonts](docs/docs/guides/text-and-fonts.md) for the exact supported and unsupported cases.
+
+## Licenses
+
+Vellum's library code uses the MIT License. The bundled Open Sans 1.10 fonts, Material Symbols Outlined and generated icon constants use the Apache License 2.0. Keep the [license texts](src/Vellum/_package/LICENSE.txt) and [third-party notices](src/Vellum/_package/THIRD-PARTY-NOTICES.txt) with redistributed builds. The NuGet package includes both files and copies them into `licenses/VellumUI/` in standard build and publish outputs.
 
 ## Build
 

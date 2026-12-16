@@ -87,3 +87,7 @@ Floating and docked windows now run each visible body once. A scrollbar transiti
 New glyphs are uploaded just before `Render`. A renderer can receive `DestroyTexture` after a frame when an atlas leaves the cache, even if the application keeps the same `Ui` instance. See [atlas reuse](text-and-fonts.md#atlas-reuse-and-resizing).
 
 Existing scroll areas keep their behavior. For large collections of equal-height rows, [virtual lists](api-style.md#large-lists) let you skip offscreen work.
+
+## 8. Check text widths
+
+The default typeface is now Open Sans Regular. Its proportional spacing can change line breaks and control widths. Check narrow labels and text aligned with spaces. Use table columns for alignment or load your own monospaced font for fixed-width text. For bold headings and icon fallback, see [Choosing a weight](text-and-fonts.md#choosing-a-weight).

@@ -1,37 +1,44 @@
-Vellum Third-Party Notices
-==========================
+VellumUI Third-Party Notices
+============================
 
-This package bundles two third-party font assets, generated icon constants,
-and retains notice for one implementation reference. Full license texts are
-in LICENSE.txt.
+The full license texts are included in LICENSE.txt. Font paths below are
+relative to src/Vellum/_package. Each file is embedded in Vellum.dll under
+Vellum.Assets.Fonts.<filename>.
 
-JetBrains Mono Regular
-----------------------
+Open Sans Regular and Bold
+--------------------------
 
-Source: https://github.com/JetBrains/JetBrainsMono
-Path in source: src/Vellum/_package/JetBrainsMono-Regular.ttf
-Embedded resource: Vellum.Assets.Fonts.JetBrainsMono-Regular.ttf
-License: SIL Open Font License 1.1
+Digitized data copyright © 2010-2011, Google Corporation.
+Open Sans is a trademark of Google and may be registered in certain jurisdictions.
+Designed by Steve Matteson. Manufacturer: Ascender Corporation.
 
-Copyright 2020 The JetBrains Mono Project Authors
-(https://github.com/JetBrains/JetBrainsMono)
+These are unmodified static Open Sans version 1.10 fonts from Google Fonts.
+The Apache License, Version 2.0 applies to these specific files. Check the
+upstream license again before replacing either file with a different release.
 
-Project authors for copyright purposes:
+Source: https://github.com/google/fonts/tree/ebaa6a7aab9b700da4e30a4682687acdf427eae7/apache/opensans
+License: https://github.com/google/fonts/blob/ebaa6a7aab9b700da4e30a4682687acdf427eae7/apache/opensans/LICENSE.txt
 
-- JetBrains
-- Philipp Nurullin <philipp.nurullin@jetbrains.com>
-- Konstantin Bulenkov <kb@jetbrains.com>
+SHA-256
+13c03e22a633919beb2847c58c8285fb8a735ee97097d7c48fd403f8294b05f8  OpenSans-Regular.ttf
+1b43de2449d39b65ff6f63315d4afda585f72fbbec2e3d9a56f59de6c75149d3  OpenSans-Bold.ttf
 
 Material Symbols Outlined
 -------------------------
 
-Source: https://github.com/google/material-design-icons
-Path in source: src/Vellum/_package/MaterialSymbolsOutlined.ttf
-Generated constants: src/Vellum/MaterialSymbols.cs
+Copyright 2026 Google LLC.  All Rights Reserved.
+Apache License, Version 2.0
+
+The bundled Material Symbols Outlined font is version 2.938. Vellum
+converted Google's icon names and codepoints into C# constants in
+src/Vellum/MaterialSymbols.cs.
+
 Font source: https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined
-Codepoint source: https://github.com/google/material-design-icons/blob/master/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.codepoints
-Embedded resource: Vellum.Assets.Fonts.MaterialSymbolsOutlined.ttf
-License: Apache License 2.0
+Codepoint reference: https://github.com/google/material-design-icons/blob/5a4e1b7fd26f11ce3d2abf7d7fcd13274f874e6c/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.codepoints
+License: https://github.com/google/material-design-icons/blob/5a4e1b7fd26f11ce3d2abf7d7fcd13274f874e6c/LICENSE
+
+SHA-256
+eeca43e4b1499a21a7513c142a77a00609e2e4b6fc2c0175a7344a3289c186a0  MaterialSymbolsOutlined.ttf
 
 stb_truetype.h
 --------------

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Xunit;
 
 namespace Vellum.Tests;
@@ -5,6 +6,63 @@ namespace Vellum.Tests;
 public sealed class TrueTypeFontTests
 {
     private static TrueTypeFont Font => UiFonts.DefaultSans;
+
+    [Fact]
+    public void OpenSans_Uses_Regular_By_Default_And_Supports_Bold()
+    {
+        Assert.Same(Font, UiFonts.DefaultSans);
+        Assert.Same(UiFonts.DefaultSansBold, UiFonts.DefaultSansBold);
+        Assert.NotSame(Font, UiFonts.DefaultSansBold);
+
+        using var ui = new Ui(new UiTestRenderer()) { Lcd = false };
+        ui.Frame(400, 200, default, default, root =>
+        {
+            const string text = "Vellum";
+            float defaultWidth = root.Label(text).W;
+            Assert.True(root.Label("iii").W < root.Label("WWW").W);
+
+            root.Font = UiFonts.DefaultSans;
+            Assert.Equal(defaultWidth, root.Label(text).W);
+            root.Font = UiFonts.DefaultSansBold;
+            Assert.NotEqual(defaultWidth, root.Label(text).W);
+            root.FontStack = UiFont.Merge(UiFonts.DefaultSans, MaterialSymbols.Font);
+            Assert.Equal(defaultWidth, root.Label(text).W);
+        });
+    }
+
+    [Fact]
+    public void Bundled_Fonts_Match_The_Distributed_Notices()
+    {
+        var assembly = typeof(UiFonts).Assembly;
+        string ReadLicense(string file)
+        {
+            using var stream = assembly.GetManifestResourceStream($"Vellum.Licenses.{file}");
+            Assert.NotNull(stream);
+            using var reader = new StreamReader(stream);
+            string text = reader.ReadToEnd();
+            Assert.Equal(text, File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "licenses", "VellumUI", file)));
+            return text;
+        }
+
+        string license = ReadLicense("LICENSE.txt");
+        Assert.Contains("MIT License", license);
+        Assert.Contains("APPENDIX: How to apply the Apache License to your work.", license);
+        string notices = ReadLicense("THIRD-PARTY-NOTICES.txt");
+        const string prefix = "Vellum.Assets.Fonts.";
+        var files = assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(name => name[prefix.Length..])
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(["MaterialSymbolsOutlined.ttf", "OpenSans-Bold.ttf", "OpenSans-Regular.ttf"], files);
+        foreach (string file in files)
+        {
+            using var stream = assembly.GetManifestResourceStream(prefix + file);
+            Assert.NotNull(stream);
+            string hash = Convert.ToHexStringLower(SHA256.HashData(stream));
+            Assert.Contains($"{hash}  {file}", notices);
+        }
+    }
 
     [Fact]
     public void ScaleForPixelHeight_Matches_Font_Vertical_Metrics()

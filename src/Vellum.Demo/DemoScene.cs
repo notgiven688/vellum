@@ -7,6 +7,9 @@ internal static class DemoScene
 {
     private const float TargetFrameBudgetMs = 1000f / 60f;
     private const float BodyContentInset = 12f;
+    private static readonly UiFont s_headingFont = UiFont.Merge(
+        UiFont.Source(UiFonts.DefaultSansBold),
+        UiFont.Source(MaterialSymbols.Font, offsetY: 4f));
     private static readonly TableColumn[] s_metricsColumns =
     [
         new("Metric"),
@@ -229,7 +232,10 @@ internal static class DemoScene
         {
             DemoState state = context.State;
 
+            UiFont? bodyFont = header.FontStack;
+            header.FontStack = s_headingFont;
             header.Heading($"{MaterialSymbols.Dashboard} Vellum Demo");
+            header.FontStack = bodyFont;
             header.Label(
                 "A compact immediate-mode dashboard with framed sections, popups, keyboard navigation, and custom painting.",
                 color: header.Theme.TextSecondary,

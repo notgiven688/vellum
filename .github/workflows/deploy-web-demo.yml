@@ -41,6 +41,15 @@ jobs:
       - name: Publish web demo
         run: dotnet publish ${{ env.WEB_PROJECT }} --configuration ${{ env.CONFIGURATION }}
 
+      - name: Verify web demo licenses
+        shell: bash
+        run: |
+          cmp other/Vellum.Web/THIRD-PARTY-NOTICES.txt "$WEB_OUTPUT/THIRD-PARTY-NOTICES.txt"
+          for file in LICENSE.txt THIRD-PARTY-NOTICES.txt; do
+            cmp "src/Vellum/_package/$file" "$WEB_OUTPUT/licenses/VellumUI/$file"
+            test -s "$WEB_OUTPUT/licenses/dotnet/$file"
+          done
+
       - name: Install DocFX
         run: dotnet tool install -g docfx
 

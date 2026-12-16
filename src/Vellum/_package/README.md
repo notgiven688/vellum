@@ -68,6 +68,10 @@ ui.Frame(width, height, mouse, input, root =>
 });
 ```
 
-Vellum includes a lightweight TrueType loader, glyph rasterizer, atlas manager, a default embedded text font, and a bundled Material Symbols Outlined font exposed as `UiFonts.MaterialSymbols` and `MaterialSymbols.Font`. Custom fonts can be assigned with `TrueTypeFont.FromFile(...)`; merged fallback stacks can be assigned with `UiFont.Merge(...)` and tuned with `UiFont.Source(...)`.
+Open Sans Regular (`UiFonts.DefaultSans`) is the default. Use `ui.Font = UiFonts.DefaultSansBold` for the bundled bold weight or load a custom font with `TrueTypeFont.FromFile(...)`. A `ui.FontStack` built with `UiFont.Merge(...)` takes precedence over `ui.Font`. For icons, add `UiFont.Source(MaterialSymbols.Font, offsetY: 4f)` after the text font. See [Text and Fonts](https://notgiven688.github.io/vellum/docs/docs/guides/text-and-fonts.html).
 
 Implement `IRenderer` to connect Vellum to your graphics backend. Consume the read-only geometry spans during `Render` and upload or copy texture pixels during `CreateTexture`. See the [backend guide](https://notgiven688.github.io/vellum/docs/docs/guides/backends.html) for the vertex layout, clipping, and blending.
+
+## Licenses
+
+The library code uses the MIT License. The embedded Open Sans 1.10 fonts, Material Symbols Outlined and generated icon constants use the Apache License 2.0. Keep `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` with redistributed builds. Both files ship in the package and are copied into `licenses/VellumUI/` in standard build and publish outputs.

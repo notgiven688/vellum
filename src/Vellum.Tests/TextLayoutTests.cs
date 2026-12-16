@@ -25,18 +25,22 @@ public sealed class TextLayoutTests
     }
 
     [Theory]
-    [InlineData("abc def")]
-    [InlineData("abc   def")]
-    [InlineData("a b cde")]
-    public void WordWrapDoesNotAddALineWhenOnlyTheSeparatorOverflows(string text)
+    [InlineData("abc", " ")]
+    [InlineData("abc", "   ")]
+    [InlineData("a b", " ")]
+    public void WordWrapDoesNotAddALineWhenOnlyTheSeparatorOverflows(string lineText, string separator)
     {
+        // Both lines must fit exactly, even with a proportional font.
+        string text = lineText + separator + lineText;
         var atlas = UiTestSupport.CreateAtlas(new UiTestRenderer(), text);
         var scratch = new TextLayoutScratch();
-        var line = TextLayout.MeasureSingleLine(scratch, text.AsSpan(0, 3), atlas);
+        var line = TextLayout.MeasureSingleLine(scratch, lineText, atlas);
         var layout = TextLayout.Layout(scratch, text, atlas, line.Width,
             TextWrapMode.WordWrap, TextOverflowMode.Visible, 2, "...");
 
         Assert.False(layout.Truncated);
+        Assert.Equal(2 * lineText.Count(c => c != ' '), layout.Glyphs.Length);
+        Assert.True(layout.Glyphs[0].Y < layout.Glyphs[layout.Glyphs.Length / 2].Y);
         Assert.Equal(text[^1], layout.Glyphs[^1].Codepoint);
     }
 

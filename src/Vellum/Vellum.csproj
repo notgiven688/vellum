@@ -2,19 +2,18 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Vellum.Tests" />
-    <EmbeddedResource Include="_package\JetBrainsMono-Regular.ttf"
-                      LogicalName="Vellum.Assets.Fonts.JetBrainsMono-Regular.ttf" />
-    <EmbeddedResource Include="_package\MaterialSymbolsOutlined.ttf"
-                      LogicalName="Vellum.Assets.Fonts.MaterialSymbolsOutlined.ttf" />
-    <None Include="_package\THIRD-PARTY-NOTICES.txt"
-          Pack="true"
-          PackagePath="" />
-    <None Include="_package\README.md"
-          Pack="true"
-          PackagePath="" />
-    <None Include="_package\LICENSE.txt"
-          Pack="true"
-          PackagePath="" />
+    <EmbeddedResource Include="_package\OpenSans-Regular.ttf;_package\OpenSans-Bold.ttf;_package\MaterialSymbolsOutlined.ttf"
+                      LogicalName="Vellum.Assets.Fonts.%(Filename)%(Extension)" />
+    <None Update="_package\README.md" Pack="true" PackagePath="README.md" />
+
+    <!-- Keep the license texts with standalone assemblies as well as package and application outputs. -->
+    <EmbeddedResource Include="_package\LICENSE.txt;_package\THIRD-PARTY-NOTICES.txt"
+                      LogicalName="Vellum.Licenses.%(Filename)%(Extension)" />
+    <None Update="_package\LICENSE.txt;_package\THIRD-PARTY-NOTICES.txt"
+          Pack="true" PackagePath="%(Filename)%(Extension);contentFiles/any/any/licenses/VellumUI/%(Filename)%(Extension)"
+          PackageCopyToOutput="true" PackageFlatten="false"
+          TargetPath="licenses/VellumUI/%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -9,7 +9,7 @@ This text stack is intentionally limited. It is good enough for immediate-mode U
 Vellum currently supports:
 
 - loading TrueType fonts from bytes or files with `TrueTypeFont`;
-- an embedded default sans font via `UiFonts.DefaultSans`;
+- embedded Open Sans Regular (`UiFonts.DefaultSans`) and Bold (`UiFonts.DefaultSansBold`);
 - an embedded Google Material Symbols Outlined font via `UiFonts.MaterialSymbols` and `MaterialSymbols.Font`;
 - generated Material Symbols glyph string constants such as `MaterialSymbols.Home`;
 - merged font stacks via `Ui.FontStack`, `UiFont.Merge(...)`, and `UiFont.Source(...)`;
@@ -53,6 +53,34 @@ Vellum does not currently implement:
 
 For scripts that require shaping or bidi handling, text may display as individual codepoint glyphs rather than the typographically correct visual form.
 
+## Choosing a weight
+
+With both `ui.Font` and `ui.FontStack` unset, Vellum uses Open Sans Regular. Each bundled face loads on first use. A heading increases the text size and keeps the current weight. To make a heading bold, select the bold face while drawing it.
+
+```csharp
+var previous = ui.Font;
+ui.Font = UiFonts.DefaultSansBold;
+ui.Heading("Inspector");
+ui.Font = previous;
+```
+
+When using icons, create one stack per weight outside the frame loop. Both stacks can share the same icon source.
+
+```csharp
+var icons = UiFont.Source(MaterialSymbols.Font, offsetY: 4f);
+var regular = UiFont.Merge(UiFont.Source(UiFonts.DefaultSans), icons);
+var bold = UiFont.Merge(UiFont.Source(UiFonts.DefaultSansBold), icons);
+```
+
+Switch stacks inside the frame to change the weight while keeping the icons.
+
+```csharp
+ui.FontStack = bold;
+ui.Heading($"{MaterialSymbols.Home} Home");
+ui.FontStack = regular;
+ui.Label("Welcome");
+```
+
 ## Font API Boundary
 
 Most applications should set either a single font or a merged font stack on `Ui`:
@@ -84,6 +112,10 @@ Each `Ui` caches glyphs by font stack, logical text size, raster scale, and LCD 
 Automatic DPI handling rounds the scale used to choose an atlas to the nearest 1/64. This absorbs small fluctuations from integer framebuffer dimensions during a resize. The reported `TextRasterScale`, layout, and input coordinates retain their original precision. For exact control, set `AutoTextRasterScale = false` and choose a `TextRasterScale` of at least 1.
 
 Vellum keeps all atlases used this frame and evicts the least recently used idle atlases when the cache exceeds 16. It also releases atlases unused for more than 120 frames, including their cached text layouts. Disposing the `Ui` releases the remaining textures.
+
+## Redistributing Vellum
+
+The bundled Open Sans 1.10 fonts, Material Symbols Outlined and generated icon constants use the Apache License 2.0. Vellum's library code uses the MIT License. The NuGet package includes the [license texts](https://github.com/notgiven688/vellum/blob/main/src/Vellum/_package/LICENSE.txt) and [third-party notices](https://github.com/notgiven688/vellum/blob/main/src/Vellum/_package/THIRD-PARTY-NOTICES.txt). Keep both files with your distribution. Standard project and package references copy them to `licenses/VellumUI/`. If you package the DLL manually, copy the files from the same release.
 
 ## Backend Expectations
 

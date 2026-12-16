@@ -3,15 +3,15 @@ Vellum License
 
 The Vellum library code is licensed under the MIT License below.
 
-This repository and the VellumUI package also include bundled third-party
-assets and attribution notices:
+The VellumUI package includes the following third-party assets and notices.
 
-- JetBrains Mono Regular: SIL Open Font License 1.1
-- Material Symbols Outlined font and generated icon constants: Apache License 2.0
-- stb_truetype.h implementation reference: public domain or MIT License
+- Open Sans Regular and Bold (version 1.10) under the Apache License 2.0
+- Material Symbols Outlined and generated icon constants under the Apache License 2.0
+- stb_truetype.h implementation reference under the MIT License or public domain
 
 Full package license text is available in src/Vellum/_package/LICENSE.txt.
 Third-party attribution is available in src/Vellum/_package/THIRD-PARTY-NOTICES.txt.
+The web demo also includes the notices in other/Vellum.Web/THIRD-PARTY-NOTICES.txt.
 
 
 MIT License

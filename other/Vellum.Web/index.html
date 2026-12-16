@@ -76,6 +76,16 @@
       margin-top: 10px;
     }
 
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+      font-size: 0.8em;
+      padding-top: 6px;
+    }
+
+    nav a { color: #b6c4d6; }
+
     @keyframes rotation {
       from { transform: rotate(0deg); }
       to { transform: rotate(359deg); }
@@ -120,6 +130,13 @@
       <div id="spinner"><div id="spinner_animation"></div></div>
     </div>
     <p class="hint">The browser demo uses the Raylib backend and the same Vellum widget scene as the desktop demos.</p>
+    <nav aria-label="Licenses and attribution">
+      <a href="licenses/VellumUI/LICENSE.txt">Vellum licenses</a>
+      <a href="licenses/VellumUI/THIRD-PARTY-NOTICES.txt">Font credits</a>
+      <a href="THIRD-PARTY-NOTICES.txt">Demo notices</a>
+      <a href="licenses/dotnet/LICENSE.txt">.NET license</a>
+      <a href="licenses/dotnet/THIRD-PARTY-NOTICES.txt">.NET notices</a>
+    </nav>
   </div>
 
   <script type="module" src="./main.js"></script>

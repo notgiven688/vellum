@@ -11,8 +11,21 @@
   <ItemGroup>
     <WasmExtraFilesToDeploy Include="index.html" />
     <WasmExtraFilesToDeploy Include="main.js" />
+    <WasmExtraFilesToDeploy Include="THIRD-PARTY-NOTICES.txt" />
+    <WasmExtraFilesToDeploy Include="..\..\src\Vellum\_package\LICENSE.txt;..\..\src\Vellum\_package\THIRD-PARTY-NOTICES.txt"
+                            TargetPath="licenses/VellumUI/%(Filename)%(Extension)" />
     <NativeFileReference Include="runtimes\raylib.a" />
   </ItemGroup>
+
+  <!-- Use the notices from the exact runtime pack shipped with this browser build. -->
+  <Target Name="IncludeRuntimeLicenses" BeforeTargets="_WasmGenerateAppBundle">
+    <ItemGroup>
+      <WasmExtraFilesToDeploy Include="$(MicrosoftNetCoreAppRuntimePackDir)/LICENSE.TXT"
+                              TargetPath="licenses/dotnet/LICENSE.txt" />
+      <WasmExtraFilesToDeploy Include="$(MicrosoftNetCoreAppRuntimePackDir)/THIRD-PARTY-NOTICES.TXT"
+                              TargetPath="licenses/dotnet/THIRD-PARTY-NOTICES.txt" />
+    </ItemGroup>
+  </Target>
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>

@@ -134,12 +134,16 @@ public sealed class GlyphAtlasTests
         Assert.True(atlas.TryGetGlyph('B', out _));
     }
 
-    [Fact]
-    public void Build_WithMergedFont_RasterizesFallbackGlyph()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_WithMergedFont_RasterizesFallbackGlyph(bool bold)
     {
         var renderer = new UiTestRenderer();
-        var atlas = new GlyphAtlas(UiFont.Merge(UiFonts.DefaultSans, UiFonts.MaterialSymbols), 18f, lcd: false);
+        var textFont = bold ? UiFonts.DefaultSansBold : UiFonts.DefaultSans;
+        var atlas = new GlyphAtlas(UiFont.Merge(textFont, UiFonts.MaterialSymbols), 18f, lcd: false);
         int home = MaterialSymbols.Home[0];
+        Assert.Equal(0, textFont.FindGlyphIndex(home));
 
         atlas.EnsureGlyphs([(int)'A', home]);
         atlas.Upload(renderer);

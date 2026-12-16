@@ -1,3 +1,7 @@
+// Material Symbols Outlined by Google, Apache License 2.0.
+// Vellum converts the upstream codepoint list to C# identifiers and glyph strings.
+// See _package/THIRD-PARTY-NOTICES.txt and _package/LICENSE.txt.
+
 namespace Vellum;
 
 /// <summary>

@@ -54,6 +54,16 @@ jobs:
       - name: Pack
         run: dotnet pack ${{ env.PACKAGE_PROJECT }} --configuration ${{ env.CONFIGURATION }} --no-build --output "${{ env.NUGET_OUTPUT }}" -p:PackageVersion=${{ steps.version.outputs.version }}
 
+      - name: Verify packaged licenses
+        shell: bash
+        run: |
+          packages=("$NUGET_OUTPUT"/VellumUI.*.nupkg)
+          test "${#packages[@]}" -eq 1
+          for file in LICENSE.txt THIRD-PARTY-NOTICES.txt; do
+            unzip -p "${packages[0]}" "$file" | cmp - "src/Vellum/_package/$file"
+            unzip -p "${packages[0]}" "contentFiles/any/any/licenses/VellumUI/$file" | cmp - "src/Vellum/_package/$file"
+          done
+
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:
